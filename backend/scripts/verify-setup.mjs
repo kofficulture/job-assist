@@ -31,52 +31,34 @@ console.log('====================================================\n');
 
 let allPassed = true;
 
-// Check Search API (Google Custom Search or Serper)
+// Check Search API (Serper.dev)
 async function checkSearchAPI() {
   const serperKey = env.SERPER_API_KEY;
-  if (serperKey) {
-    try {
-      const sRes = await fetch('https://google.serper.dev/search', {
-        method: 'POST',
-        headers: {
-          'X-API-KEY': serperKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ q: 'test' }),
-      });
-      const data = await sRes.json();
-      if (sRes.ok) {
-        console.log('✅ [1/3] Search Engine (Serper.dev): CONNECTED successfully!');
-        return;
-      } else {
-        console.log(`❌ [1/3] Serper Error (${sRes.status}):`, data.message || JSON.stringify(data));
-      }
-    } catch (err) {
-      console.log('❌ [1/3] Serper Connection Failed:', err.message);
-    }
-  }
 
-  const key = env.GOOGLE_SEARCH_API_KEY;
-  const cx = env.GOOGLE_SEARCH_ENGINE_ID;
-
-  if (!key || !cx) {
-    console.log('⚠️  [1/3] Search API: SKIPPED (Missing SERPER_API_KEY or GOOGLE_SEARCH_API_KEY in .env.local)');
+  if (!serperKey) {
+    console.log('⚠️  [1/3] Search Engine (Serper.dev): PENDING (Please add SERPER_API_KEY to backend/.env.local)');
     allPassed = false;
     return;
   }
 
   try {
-    const testUrl = `https://customsearch.googleapis.com/customsearch/v1?key=${encodeURIComponent(key)}&cx=${encodeURIComponent(cx)}&q=test`;
-    const res = await fetch(testUrl);
-    const data = await res.json();
-    if (res.ok) {
-      console.log('✅ [1/3] Google Custom Search: CONNECTED successfully!');
+    const sRes = await fetch('https://google.serper.dev/search', {
+      method: 'POST',
+      headers: {
+        'X-API-KEY': serperKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ q: 'test' }),
+    });
+    const data = await sRes.json();
+    if (sRes.ok) {
+      console.log('✅ [1/3] Search Engine (Serper.dev): CONNECTED successfully!');
     } else {
-      console.log(`❌ [1/3] Google Custom Search Error (${res.status}):`, data.error?.message || JSON.stringify(data));
+      console.log(`❌ [1/3] Serper Error (${sRes.status}):`, data.message || JSON.stringify(data));
       allPassed = false;
     }
   } catch (err) {
-    console.log('❌ [1/3] Google Custom Search Connection Failed:', err.message);
+    console.log('❌ [1/3] Serper Connection Failed:', err.message);
     allPassed = false;
   }
 }
