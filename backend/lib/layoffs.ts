@@ -337,6 +337,27 @@ export async function fetchCompanyLayoffs(
   const olderMatches = all.filter((r) => r.date < sinceIso);
 
   const news = await fetchNewsHeadlines(companyName, since, lookbackDays);
+
+  // Two sources with opposite strengths, combined so that the costly mistake —
+  // a red badge on a job listing that isn't warranted — is the hard one to make:
+  //
+  //   Layoffs.fyi (bundled snapshot): one row per sourced layoff event. High
+  //   precision, tech-skewed. Matched by normalised company name (noise words
+  //   stripped; exact, acronym "TCS", or conservative subset "Microsoft India").
+  //   Any record inside the lookback window => CONFIRMED. Older records are
+  //   returned for context only.
+  //
+  //   Google News RSS (`<company> layoffs when:Nd`): fresh but loosely matched,
+  //   so each headline must earn its place. In order: inside the window, not a
+  //   social caption; publisher suffix stripped; title names the company AND
+  //   contains a layoff term; not a denial/contrast ("not job cuts", "plan 80k
+  //   hires amid layoffs"). Survivors are *strong* if the company is one of the
+  //   first four words of its clause and the headline isn't commentary/legal
+  //   news (says, warns, sues), otherwise *weak*.
+  //
+  //   CONFIRMED         dataset record in window
+  //   RECENT_HEADLINES  no record, but >=1 strong or >=3 weak headlines
+  //   NONE_REPORTED     neither; RSS failure falls back to the dataset alone
   const status = classify(matches, news.headlines);
 
   const totalLaidOff = matches.reduce<number | null>((sum, m) => {

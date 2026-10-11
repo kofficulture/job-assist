@@ -98,29 +98,6 @@ export function parseReviewsFromSnippet(snippet: string): number | null {
 
 // ---------------------------------------------------------------------------
 // Result selection
-//
-// Each Serper `organic[]` entry is one Google result (title, snippet, link, and the
-// rich-snippet rating/ratingCount when the page publishes AggregateRating markup).
-// Google ranks by query relevance, not by "is this the company's main page", so
-// selectBestResult re-ranks the hits for that purpose. Key layers:
-//
-//   Relevance (0..1, must be > 0), computed against title + snippet + link slug via
-//   findMention() in lib/company-name.ts:
-//     - remove corporate noise words (inc, ltd, services, ...) from the company
-//       name, then whole-word match the remaining tokens; score = fraction found
-//     - combine the remaining tokens into one string and substring-match it, for
-//       slugs like "ernstyoung-overview"
-//     - take the first letter of each token and whole-word match the acronym
-//       (e.g. "TCS"), scoring 0.9
-//     The three are alternatives, so the max is taken, not the sum.
-//
-//   URL shape: canonical company page (+3) beats filtered views (-2) and single
-//   employee reviews (-4). Structured rating present: +2. Small position tiebreak.
-//   A hit must be canonical or carry a structured rating to be considered.
-//
-//   Final = relevance * 4 + shape + rating bonus + position; highest wins.
-//   Rating/reviews come from the structured fields, falling back to a conservative
-//   snippet parse that only accepts an *overall* rating.
 // ---------------------------------------------------------------------------
 
 function relevance(companyName: string, r: SerperOrganicResult): number {
@@ -234,6 +211,28 @@ export async function fetchCompanyReviews(companyName: string): Promise<CompanyR
   const queries = buildQueries(companyName);
   const [ambitionData, glassdoorData] = await serperBatch([queries.ambitionBox, queries.glassdoor], apiKey);
 
+  // Each Serper `organic[]` entry is one Google result (title, snippet, link, and the
+  // rich-snippet rating/ratingCount when the page publishes AggregateRating markup).
+  // Google ranks by query relevance, not by "is this the company's main page", so
+  // selectBestResult re-ranks the hits for that purpose. Key layers:
+  //
+  //   Relevance (0..1, must be > 0), computed against title + snippet + link slug via
+  //   findMention() in lib/company-name.ts:
+  //     - remove corporate noise words (inc, ltd, services, ...) from the company
+  //       name, then whole-word match the remaining tokens; score = fraction found
+  //     - combine the remaining tokens into one string and substring-match it, for
+  //       slugs like "ernstyoung-overview"
+  //     - take the first letter of each token and whole-word match the acronym
+  //       (e.g. "TCS"), scoring 0.9
+  //     The three are alternatives, so the max is taken, not the sum.
+  //
+  //   URL shape: canonical company page (+3) beats filtered views (-2) and single
+  //   employee reviews (-4). Structured rating present: +2. Small position tiebreak.
+  //   A hit must be canonical or carry a structured rating to be considered.
+  //
+  //   Final = relevance * 4 + shape + rating bonus + position; highest wins.
+  //   Rating/reviews come from the structured fields, falling back to a conservative
+  //   snippet parse that only accepts an *overall* rating.
   return {
     company: companyName,
     ambitionBox: selectBestResult('ambitionBox', companyName, ambitionData?.organic),
