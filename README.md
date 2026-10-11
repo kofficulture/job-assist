@@ -10,12 +10,15 @@ job-assist/
 │   ├── .env.local          <-- Add your API keys and credentials here
 │   ├── .env.example        <-- Reference environment variables
 │   ├── app/api/company/
-│   │   ├── reviews/route.ts <-- GET /api/company/reviews (Milestone 3)
-│   │   └── layoffs/route.ts <-- GET /api/company/layoffs (Milestone 4)
+│   │   ├── reviews/route.ts   <-- GET /api/company/reviews (Milestone 3)
+│   │   ├── layoffs/route.ts   <-- GET /api/company/layoffs (Milestone 4)
+│   │   └── diligence/route.ts <-- GET /api/company/diligence (Milestone 5)
 │   ├── lib/
 │   │   ├── company-name.ts <-- Shared company-name normalisation & matching
 │   │   ├── reviews.ts      <-- Serper.dev SERP aggregator + result selection
-│   │   └── layoffs.ts      <-- Layoffs.fyi matcher + Google News classifier
+│   │   ├── layoffs.ts      <-- Layoffs.fyi matcher + Google News classifier
+│   │   ├── redis.ts        <-- Upstash Redis REST client
+│   │   └── diligence.ts    <-- Combined lookup, 14-day cache, rate limit
 │   ├── data/
 │   │   └── layoffs.json    <-- Bundled Layoffs.fyi snapshot (see attribution below)
 │   └── scripts/
@@ -134,3 +137,36 @@ If the RSS fetch fails, `news.error` is set and the status falls back to the dat
 ### Data attribution
 
 Layoff data is from **[Layoffs.fyi](https://layoffs.fyi)** and is free to use with attribution to layoffs.fyi. The `attribution` string is included in every `/api/company/layoffs` response so the UI can display it alongside the badge.
+
+## Milestone 5: Unified Diligence Endpoint & Redis Cache
+
+`GET /api/company/diligence?name=[companyName]` is the endpoint the extension should call. It runs the review aggregator and the layoff engine in parallel and returns both.
+
+```bash
+curl "http://localhost:3000/api/company/diligence?name=Nielsen"
+```
+
+```json
+{
+  "company": "Nielsen",
+  "cached": false,
+  "reviews": {
+    "ambitionBox": { "rating": 3.1, "reviews": 1330, "url": "https://www.ambitionbox.com/overview/nielsen-overview" },
+    "glassdoor":   { "rating": 3.0, "reviews": 8245, "url": "https://www.glassdoor.co.in/Reviews/Nielsen-Reviews-E3776.htm" }
+  },
+  "layoffs": {
+    "status": "NONE_REPORTED",
+    "lookbackDays": 183,
+    "summary": "No layoffs reported at Nielsen in the last 6 months.",
+    "dataset": { "attribution": "Data from Layoffs.fyi (https://layoffs.fyi). ...", "matches": [], "olderMatches": [] },
+    "news": { "headlines": [], "error": null }
+  },
+  "timestamp": 1791733212000
+}
+```
+
+**Cache.** The payload is stored in Upstash Redis for 14 days (`diligence:v1:<lowercased name>`, so `Nielsen` and `nielsen` share an entry). A hit returns the stored payload with `cached: true` and does not call Serper or Google News. `timestamp` stays the time the data was fetched. A Google News failure is returned but not cached, so a blip can't pin a dataset-only layoff status for two weeks. Serper failures return `502` and are not cached. If Redis itself is down, the request is served live and nothing is stored.
+
+**Rate limit.** Only cache misses count: 30 fresh lookups per IP per hour. Over the limit the endpoint returns `429` with `Retry-After` before any upstream call. Cached lookups stay available. Override the window with `DILIGENCE_FRESH_LIMIT` and `DILIGENCE_FRESH_WINDOW_SECONDS`. The limiter fails open if Redis is unreachable.
+
+**Checked live:** a compiled fresh Nielsen lookup took about 4 seconds (Serper plus Google News; the plan's ~800 ms estimate is faster than this Serper account responds). The next request returned `cached: true` in about 50 ms, and the key's TTL was 14 days. A raw Redis `GET` from this network is 45 ms and up, so the plan's under-30 ms figure needs an Upstash region closer to the server. A third distinct company, with the limit temporarily set to 2, returned `429` while the cached Nielsen lookup still returned `200`.
