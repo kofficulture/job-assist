@@ -10,11 +10,17 @@ job-assist/
 │   ├── .env.local          <-- Add your API keys and credentials here
 │   ├── .env.example        <-- Reference environment variables
 │   ├── app/api/company/
-│   │   └── reviews/route.ts <-- GET /api/company/reviews (Milestone 3)
+│   │   ├── reviews/route.ts <-- GET /api/company/reviews (Milestone 3)
+│   │   └── layoffs/route.ts <-- GET /api/company/layoffs (Milestone 4)
 │   ├── lib/
-│   │   └── reviews.ts      <-- Serper.dev SERP aggregator + result selection
+│   │   ├── company-name.ts <-- Shared company-name normalisation & matching
+│   │   ├── reviews.ts      <-- Serper.dev SERP aggregator + result selection
+│   │   └── layoffs.ts      <-- Layoffs.fyi matcher + Google News classifier
+│   ├── data/
+│   │   └── layoffs.json    <-- Bundled Layoffs.fyi snapshot (see attribution below)
 │   └── scripts/
-│       └── verify-setup.mjs <-- Automated connection checker for Milestone 1
+│       ├── verify-setup.mjs <-- Automated connection checker for Milestone 1
+│       └── build-layoffs-dataset.mjs <-- Regenerates data/layoffs.json
 └── extension/              <-- Manifest V3 Chrome Extension (Milestone 2)
 ```
 
@@ -63,3 +69,68 @@ curl "http://localhost:3000/api/company/reviews?name=Nielsen"
 - Snippet parsing is only a fallback when structured data is absent, and only accepts *overall* ratings so sub-scores like "work-life balance rating of 3.4" are never reported as the company rating.
 - Errors: `400` for a missing/over-long `name`, `502` when Serper fails, `500` when `SERPER_API_KEY` is unset.
 - CORS headers are enabled for `/api/*` in `next.config.mjs` so the extension can call the API directly.
+
+## Milestone 4: Layoff Intelligence & News Engine
+
+Combines a historical record with live news to classify layoff risk over a **6-month lookback**.
+
+### `GET /api/company/layoffs?name=[companyName]`
+
+```bash
+curl "http://localhost:3000/api/company/layoffs?name=Zomato"
+```
+
+```json
+{
+  "company": "Zomato",
+  "status": "CONFIRMED",
+  "lookbackDays": 183,
+  "summary": "Zomato laid off 250 employees in the last 6 months (latest: 31 Aug 2026), per Layoffs.fyi.",
+  "dataset": {
+    "attribution": "Data from Layoffs.fyi (https://layoffs.fyi). Free to use with attribution to layoffs.fyi.",
+    "snapshotDate": "2026-10-08",
+    "matches": [{ "company": "Zomato", "date": "2026-08-31", "laidOff": 250, "percentage": null, "industry": "Food", "location": "Gurugram, Non-U.S.", "country": "India", "stage": "Post-IPO", "source": "https://..." }],
+    "olderMatches": [],
+    "totalLaidOff": 250,
+    "latestDate": "2026-08-31"
+  },
+  "news": {
+    "headlines": [{ "title": "Zomato layoffs reportedly affect 250 Hyderabad support jobs", "publisher": "DQ", "publishedAt": "2026-09-01T07:00:00.000Z", "url": "https://news.google.com/rss/articles/...", "strong": true }],
+    "fetchedAt": "2026-10-11T15:40:12.000Z",
+    "error": null
+  },
+  "timestamp": 1791733212000
+}
+```
+
+**Classification**
+
+| Status | Meaning |
+|---|---|
+| `CONFIRMED` | A Layoffs.fyi record for this company inside the lookback window. |
+| `RECENT_HEADLINES` | No confirmed record, but credible news headlines inside the window (≥1 headline where the company is the subject, or ≥3 weaker mentions). |
+| `NONE_REPORTED` | Neither. Older Layoffs.fyi records (outside the window) are returned in `olderMatches` for context but do not affect status. |
+
+**Signal 1 — Layoffs.fyi dataset** (`backend/data/layoffs.json`)
+
+- Bundled snapshot of the public [Layoffs.fyi](https://layoffs.fyi) tracker (Jan 2025 → Oct 2026, ~700 events with source links), via a community CSV mirror that is refreshed daily by GitHub Actions.
+- Company matching (`lib/company-name.ts`) strips corporate noise words (`Ltd`, `Pvt`, `Technologies`, `India`, …), then accepts exact, acronym (`TCS` ↔ `Tata Consultancy Services`) and conservative subset matches (`Microsoft India` ↔ `Microsoft`; single tokens must be ≥4 chars).
+- Refresh the snapshot with `npm run build:layoffs` (optionally pass a local CSV path or URL).
+
+**Signal 2 — Google News RSS** (`<company> layoffs when:183d`)
+
+Google's matching is loose — a search for "Swiggy layoffs" returns Netflix layoff stories and Swiggy stories about anything — so each headline must pass several filters before it counts:
+
+1. Published inside the window; not a social-media caption (publisher is Instagram/Reddit/…, or title > 180 chars).
+2. The publisher suffix Google appends (`… - The Daily Brief by Zerodha`) is stripped so it can't count as a mention.
+3. The title must name the company (all significant tokens, compact slug or acronym) **and** contain a layoff keyword (`layoffs`, `laid off`, `job cuts`, `trims workforce`, `retrenchment`, `shuts down`, …).
+4. Denials and contrasts are excluded: "focusses on upskilling, **not** job cuts", "**will not** do layoffs", "**plan 80,000 hires** amid layoffs", "layoffs, **yet** … hiring".
+5. Remaining headlines are **strong** if the company is one of the first four words of its clause (so "Delhi Wipro employee shares shock of sudden layoff" is strong, but "Oracle Investors Weigh Fresh Wipro Deal Against Layoffs" is not) and the headline is not commentary/legal news (`says`, `warns`, `sues`, `lawsuit`, …); otherwise **weak**.
+
+If the RSS fetch fails, `news.error` is set and the status falls back to the dataset signal alone.
+
+**Verification** (Oct 2026): Intel, Amazon, Zomato, PhonePe, Meta, Google → `CONFIRMED`; Wipro, HDFC Bank, TCS → `RECENT_HEADLINES`; Infosys, Nielsen, Swiggy, Zerodha, Razorpay, Flipkart and a nonexistent company → `NONE_REPORTED`.
+
+### Data attribution
+
+Layoff data is from **[Layoffs.fyi](https://layoffs.fyi)** and is free to use with attribution to layoffs.fyi. The `attribution` string is included in every `/api/company/layoffs` response so the UI can display it alongside the badge.

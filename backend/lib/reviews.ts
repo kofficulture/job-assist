@@ -6,6 +6,8 @@
  * ratingValue / reviewCount that Google surfaces as rich-snippet data.
  */
 
+import { findMention } from './company-name';
+
 export interface ReviewPlatformResult {
   rating: number | null;
   reviews: number | null;
@@ -49,14 +51,6 @@ export class SerperError extends Error {
 const EMPTY: ReviewPlatformResult = { rating: null, reviews: null, url: null };
 const SERPER_ENDPOINT = 'https://google.serper.dev/search';
 const SERPER_TIMEOUT_MS = 10_000;
-
-// Tokens that carry no identity information when matching a company name.
-const CORPORATE_NOISE = new Set([
-  'inc', 'ltd', 'limited', 'pvt', 'private', 'llc', 'llp', 'plc', 'co', 'corp',
-  'corporation', 'company', 'group', 'holdings', 'the', 'and', 'of', 'india',
-  'technologies', 'technology', 'solutions', 'services', 'software', 'systems',
-  'global', 'international', 'labs', 'consulting'
-]);
 
 export function buildQueries(companyName: string): Record<Platform, string> {
   const quoted = `"${companyName.replace(/"/g, '')}"`;
@@ -104,49 +98,40 @@ export function parseReviewsFromSnippet(snippet: string): number | null {
 
 // ---------------------------------------------------------------------------
 // Result selection
+//
+// Each Serper `organic[]` entry is one Google result (title, snippet, link, and the
+// rich-snippet rating/ratingCount when the page publishes AggregateRating markup).
+// Google ranks by query relevance, not by "is this the company's main page", so
+// selectBestResult re-ranks the hits for that purpose. Key layers:
+//
+//   Relevance (0..1, must be > 0), computed against title + snippet + link slug via
+//   findMention() in lib/company-name.ts:
+//     - remove corporate noise words (inc, ltd, services, ...) from the company
+//       name, then whole-word match the remaining tokens; score = fraction found
+//     - combine the remaining tokens into one string and substring-match it, for
+//       slugs like "ernstyoung-overview"
+//     - take the first letter of each token and whole-word match the acronym
+//       (e.g. "TCS"), scoring 0.9
+//     The three are alternatives, so the max is taken, not the sum.
+//
+//   URL shape: canonical company page (+3) beats filtered views (-2) and single
+//   employee reviews (-4). Structured rating present: +2. Small position tiebreak.
+//   A hit must be canonical or carry a structured rating to be considered.
+//
+//   Final = relevance * 4 + shape + rating bonus + position; highest wins.
+//   Rating/reviews come from the structured fields, falling back to a conservative
+//   snippet parse that only accepts an *overall* rating.
 // ---------------------------------------------------------------------------
 
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .split(' ')
-    .filter(Boolean);
-}
-
-function significantTokens(companyName: string): string[] {
-  const all = tokenize(companyName);
-  const sig = all.filter((t) => t.length >= 2 && !CORPORATE_NOISE.has(t));
-  // If the name is entirely "noise" words (e.g. "The Company"), fall back to all tokens.
-  return sig.length ? sig : all;
-}
-
-function acronym(companyName: string): string | null {
-  const words = tokenize(companyName).filter((t) => !CORPORATE_NOISE.has(t) || t === 'india');
-  if (words.length < 2) return null;
-  return words.map((w) => w[0]).join('');
-}
-
-/**
- * 0..1 score for how plausibly this SERP result refers to `companyName`.
- */
 function relevance(companyName: string, r: SerperOrganicResult): number {
-  const haystackText = `${r.title ?? ''} ${r.snippet ?? ''} ${decodeURIComponent(r.link ?? '').replace(/[-_/.]/g, ' ')}`;
-  const hayTokens = new Set(tokenize(haystackText));
-  const hayJoined = tokenize(haystackText).join('');
-
-  const tokens = significantTokens(companyName);
-  const hits = tokens.filter((t) => hayTokens.has(t)).length;
-  let score = tokens.length ? hits / tokens.length : 0;
-
-  // Compact match ("tataconsultancyservices" inside slug) or acronym ("tcs").
-  const compact = tokens.join('');
-  if (compact.length >= 4 && hayJoined.includes(compact)) score = Math.max(score, 1);
-  const acr = acronym(companyName);
-  if (acr && acr.length >= 3 && hayTokens.has(acr)) score = Math.max(score, 0.9);
-
-  return score;
+  let slug = r.link ?? '';
+  try {
+    slug = decodeURIComponent(slug);
+  } catch {
+    /* keep raw link */
+  }
+  const haystack = `${r.title ?? ''} ${r.snippet ?? ''} ${slug.replace(/[-_/.]/g, ' ')}`;
+  return findMention(companyName, haystack).score;
 }
 
 /** Shape-based preference: canonical company pages beat filtered / single-review pages. */
