@@ -31,13 +31,36 @@ console.log('====================================================\n');
 
 let allPassed = true;
 
-// Check Google Custom Search API
-async function checkGoogleAPI() {
+// Check Search API (Google Custom Search or Serper)
+async function checkSearchAPI() {
+  const serperKey = env.SERPER_API_KEY;
+  if (serperKey) {
+    try {
+      const sRes = await fetch('https://google.serper.dev/search', {
+        method: 'POST',
+        headers: {
+          'X-API-KEY': serperKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ q: 'test' }),
+      });
+      const data = await sRes.json();
+      if (sRes.ok) {
+        console.log('✅ [1/3] Search Engine (Serper.dev): CONNECTED successfully!');
+        return;
+      } else {
+        console.log(`❌ [1/3] Serper Error (${sRes.status}):`, data.message || JSON.stringify(data));
+      }
+    } catch (err) {
+      console.log('❌ [1/3] Serper Connection Failed:', err.message);
+    }
+  }
+
   const key = env.GOOGLE_SEARCH_API_KEY;
   const cx = env.GOOGLE_SEARCH_ENGINE_ID;
 
   if (!key || !cx) {
-    console.log('⚠️  [1/3] Google Custom Search: SKIPPED (Missing GOOGLE_SEARCH_API_KEY or GOOGLE_SEARCH_ENGINE_ID in .env.local)');
+    console.log('⚠️  [1/3] Search API: SKIPPED (Missing SERPER_API_KEY or GOOGLE_SEARCH_API_KEY in .env.local)');
     allPassed = false;
     return;
   }
@@ -61,10 +84,10 @@ async function checkGoogleAPI() {
 // Check Supabase
 async function checkSupabase() {
   const url = env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const pubKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!url || !anonKey) {
-    console.log('⚠️  [2/3] Supabase: SKIPPED (Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY in .env.local)');
+  if (!url || !pubKey) {
+    console.log('⚠️  [2/3] Supabase: SKIPPED (Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local)');
     allPassed = false;
     return;
   }
@@ -72,15 +95,31 @@ async function checkSupabase() {
   try {
     const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/health`, {
       headers: {
-        'apikey': anonKey,
-        'Authorization': `Bearer ${anonKey}`,
+        'apikey': pubKey,
+        'Authorization': `Bearer ${pubKey}`,
       },
     });
     if (res.ok) {
-      console.log('✅ [2/3] Supabase: CONNECTED successfully!');
+      console.log('✅ [2/3] Supabase (Publishable Key): CONNECTED successfully!');
     } else {
       console.log(`❌ [2/3] Supabase Auth Ping Failed (${res.status})`);
       allPassed = false;
+    }
+
+    const secretKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+    if (secretKey) {
+      const sRes = await fetch(`${url.replace(/\/$/, '')}/auth/v1/health`, {
+        headers: {
+          'apikey': secretKey,
+          'Authorization': `Bearer ${secretKey}`,
+        },
+      });
+      if (sRes.ok) {
+        console.log('✅ [2/3] Supabase (Secret Key): CONNECTED successfully!');
+      } else {
+        console.log(`❌ [2/3] Supabase Secret Key Failed (${sRes.status})`);
+        allPassed = false;
+      }
     }
   } catch (err) {
     console.log('❌ [2/3] Supabase Connection Failed:', err.message);
@@ -119,7 +158,7 @@ async function checkUpstash() {
 }
 
 async function run() {
-  await checkGoogleAPI();
+  await checkSearchAPI();
   await checkSupabase();
   await checkUpstash();
 
