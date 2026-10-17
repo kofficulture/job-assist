@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Feed badge preview</title>
+    <style>
+      body { margin: 0; font-family: ui-sans-serif, sans-serif; background: #f4f2ef; color: #1c1917; }
+      header { display: flex; gap: 8px; align-items: center; padding: 12px 16px; background: #fff; border-bottom: 1px solid #e7e5e4; }
+      button { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid #e7e5e4; background: #fff; cursor: pointer; }
+      #status { margin-left: auto; font-size: 12px; color: #57534e; }
+      #list { width: 360px; margin: 12px; }
+      .job-card-container { background: #fff; border: 1px solid #e7e5e4; border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
+      .job-card-list__title { font-weight: 600; font-size: 14px; }
+      .job-card-container__primary-description { color: #57534e; font-size: 13px; margin-top: 2px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button type="button" id="free">Free</button>
+      <button type="button" id="pro">Pro</button>
+      <button type="button" id="more">Add 10 cards</button>
+      <span id="status"></span>
+    </header>
+    <div id="list"></div>
+    <script src="feed-badges.js"></script>
+    <script>
+      const COMPANIES = ['Nielsen', 'Wipro', 'Zomato', 'Infosys', 'Amazon', 'Swiggy', 'Razorpay', 'Google'];
+      const LAYOFF = { Zomato: 'CONFIRMED', Amazon: 'CONFIRMED', Wipro: 'RECENT_HEADLINES', Google: 'CONFIRMED' };
+      let plan = 'free';
+      let count = 0;
+      const list = document.getElementById('list');
+      const status = document.getElementById('status');
+
+      function addCards(n) {
+        for (let i = 0; i < n; i += 1) {
+          count += 1;
+          const company = COMPANIES[(count - 1) % COMPANIES.length];
+          const card = document.createElement('article');
+          card.className = 'job-card-container';
+          const title = document.createElement('div');
+          title.className = 'job-card-list__title';
+          title.textContent = 'Software Engineer ' + count;
+          const name = document.createElement('div');
+          name.className = 'job-card-container__primary-description';
+          name.textContent = company;
+          card.append(title, name);
+          list.appendChild(card);
+        }
+      }
+
+      function heights() {
+        return [...list.querySelectorAll('.job-card-container')].map((card) => card.offsetHeight);
+      }
+
+      const feed = JDFeed.create({
+        root: list,
+        getPlan: () => plan,
+        companyFromCard(card) {
+          const el = card.querySelector('.job-card-container__primary-description');
+          return el ? el.textContent.trim() : '';
+        },
+        fetchBadges(names) {
+          return new Promise((resolve) => {
+            setTimeout(() => {
+              resolve({
+                limited: false,
+                results: names.map((company) => ({
+                  company,
+                  pending: false,
+                  limited: false,
+                  ambitionBox: 3.2,
+                  glassdoor: company === 'Infosys' ? null : 3.6,
+                  layoff: LAYOFF[company] || 'NONE_REPORTED',
+                  cached: true
+                }))
+              });
+            }, 400);
+          });
+        }
+      });
+
+      let before = [];
+      function apply(next) {
+        plan = next;
+        feed.reset();
+        feed.annotate();
+        before = heights();
+        setTimeout(() => {
+          const after = heights();
+          const stable = before.length === after.length && before.every((h, i) => h === after[i]);
+          const slots = list.querySelectorAll('.jd-feed-slot').length;
+          status.textContent = slots + ' badges, height stable: ' + (stable ? 'yes' : 'no');
+        }, 700);
+      }
+
+      document.getElementById('free').addEventListener('click', () => apply('free'));
+      document.getElementById('pro').addEventListener('click', () => apply('pro'));
+      document.getElementById('more').addEventListener('click', () => {
+        const beforeMore = heights();
+        addCards(10);
+        feed.annotate();
+        const inserted = heights();
+        setTimeout(() => {
+          const after = heights();
+          const stable = inserted.length === after.length && inserted.every((h, i) => h === after[i]);
+          status.textContent = list.querySelectorAll('.job-card-container').length + ' cards, new cards stable: ' + (stable ? 'yes' : 'no') + ', previous unchanged: ' + (beforeMore.every((h, i) => h === inserted[i]) ? 'yes' : 'no');
+        }, 700);
+      });
+
+      addCards(30);
+      apply('free');
+    </script>
+  </body>
+</html>

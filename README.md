@@ -12,7 +12,8 @@ job-assist/
 │   ├── app/api/company/
 │   │   ├── reviews/route.ts   <-- GET /api/company/reviews (Milestone 3)
 │   │   ├── layoffs/route.ts   <-- GET /api/company/layoffs (Milestone 4)
-│   │   └── diligence/route.ts <-- GET /api/company/diligence (Milestone 5)
+│   │   ├── diligence/route.ts <-- GET /api/company/diligence (Milestone 5)
+│   │   └── badges/route.ts    <-- POST /api/company/badges (Milestone 7)
 │   ├── lib/
 │   │   ├── company-name.ts <-- Shared company-name normalisation & matching
 │   │   ├── reviews.ts      <-- Serper.dev SERP aggregator + result selection
@@ -179,3 +180,14 @@ curl "http://localhost:3000/api/company/diligence?name=Nielsen"
 Clicking the extension icon opens a side panel. As you move between LinkedIn jobs, the content script reports the company and the panel loads `GET /api/company/diligence`.
 
 The panel shows the company name, AmbitionBox and Glassdoor scores (linked to the profile when we have one), a layoff status (green / amber / red) with a short summary, and the date the data was fetched. Job ids and on-page "detected" badges are not shown. See [`extension/README.md`](extension/README.md) for loading it in Chrome.
+
+## Milestone 7: Pro feed badges
+
+Each job card in the LinkedIn list gets one fixed-height row (22px). Filling that row does not change the card height.
+
+- **Free** (the default): the row reads "Unlock Badges for 25 Jobs". Nothing is fetched.
+- **Pro**: the row is `★ 3.8 Amb | ★ 3.7 GD`, plus `⚠ Layoff` when the status is confirmed or recent headlines. A missing score is `– Amb` or `– GD`.
+
+Pro loads badges from `POST /api/company/badges` with `{ "names": ["Nielsen", "Wipro"] }`. The response is the AmbitionBox rating, the Glassdoor rating, and the layoff status, from the same 14-day diligence cache. Cached names return immediately. At most 4 uncached names are fetched per call; the rest come back `pending` and the list asks again. The hourly fresh-lookup limit still applies, and a limited name shows "Limit reached" instead of calling Serper again.
+
+Switch the plan from the extension's options page (right-click the icon, then Options). That switch is the test setting until sign-in exists. New cards from infinite scroll are picked up by the existing list observer. Mutations caused by the badge row itself are ignored, so inserting a badge does not retrigger a scan.

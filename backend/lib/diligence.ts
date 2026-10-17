@@ -5,7 +5,7 @@
  * payload in Upstash Redis for 14 days, and rate-limits fresh (cache-miss) lookups.
  */
 
-import { fetchCompanyLayoffs, type CompanyLayoffsResponse } from './layoffs';
+import { fetchCompanyLayoffs, type CompanyLayoffsResponse, type LayoffStatus } from './layoffs';
 import { isRedisConfigured, redisCommand, redisPipeline } from './redis';
 import { fetchCompanyReviews, type ReviewPlatformResult } from './reviews';
 
@@ -159,4 +159,123 @@ export async function fetchCompanyDiligence(companyName: string, ip: string): Pr
   }
 
   return { ...payload, cached: false };
+}
+
+export interface CompanyBadge {
+  company: string;
+  /** True when this batch stopped before fetching it. The client should ask again. */
+  pending: boolean;
+  limited: boolean;
+  ambitionBox: number | null;
+  glassdoor: number | null;
+  layoff: LayoffStatus | null;
+  cached: boolean;
+}
+
+const MAX_BADGE_NAMES = 40;
+/** Uncached companies resolved inline. The rest come back `pending` so one feed paint cannot spend the whole hourly budget. */
+const FRESH_BADGES_PER_REQUEST = 4;
+
+function badgeFromPayload(company: string, payload: DiligencePayload, cached: boolean): CompanyBadge {
+  return {
+    company,
+    pending: false,
+    limited: false,
+    ambitionBox: payload.reviews.ambitionBox.rating,
+    glassdoor: payload.reviews.glassdoor.rating,
+    layoff: payload.layoffs.status,
+    cached
+  };
+}
+
+async function readMany(names: string[]): Promise<(DiligencePayload | null)[]> {
+  if (!names.length) return [];
+  if (!isRedisConfigured()) return names.map(() => null);
+  try {
+    const raw = await redisCommand(['MGET', ...names.map((name) => cacheKey(name))]);
+    const list = Array.isArray(raw) ? raw : [];
+    return names.map((_, index) => {
+      const value = list[index];
+      if (typeof value !== 'string' || !value) return null;
+      try {
+        return JSON.parse(value) as DiligencePayload;
+      } catch {
+        return null;
+      }
+    });
+  } catch (error) {
+    console.error('[Diligence] Batch cache read failed:', error);
+    return names.map(() => null);
+  }
+}
+
+/**
+ * Compact ratings + layoff status for a set of companies, backed by the same
+ * 14-day diligence cache. Cached names return immediately. At most
+ * FRESH_BADGES_PER_REQUEST misses are fetched (and rate-limited) per call.
+ */
+export async function fetchCompanyBadges(names: string[], ip: string): Promise<{ results: CompanyBadge[]; limited: boolean }> {
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    const name = raw.replace(/\s+/g, ' ').trim();
+    const key = name.toLowerCase();
+    if (!name || name.length > 120 || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(name);
+    if (unique.length >= MAX_BADGE_NAMES) break;
+  }
+
+  const cachedRows = await readMany(unique);
+  const results: CompanyBadge[] = [];
+  const misses: string[] = [];
+  unique.forEach((name, index) => {
+    const hit = cachedRows[index];
+    if (hit) results.push(badgeFromPayload(name, hit, true));
+    else misses.push(name);
+  });
+
+  const fresh = misses.slice(0, FRESH_BADGES_PER_REQUEST);
+  const deferred = misses.slice(FRESH_BADGES_PER_REQUEST);
+  let limited = false;
+
+  const freshRows = await Promise.all(
+    fresh.map(async (name): Promise<CompanyBadge | null> => {
+      try {
+        const diligence = await fetchCompanyDiligence(name, ip);
+        return badgeFromPayload(name, diligence, diligence.cached);
+      } catch (error) {
+        if (error instanceof RateLimitError) {
+          limited = true;
+          return {
+            company: name,
+            pending: false,
+            limited: true,
+            ambitionBox: null,
+            glassdoor: null,
+            layoff: null,
+            cached: false
+          };
+        }
+        throw error;
+      }
+    })
+  );
+
+  for (const row of freshRows) {
+    if (row) results.push(row);
+  }
+  for (const name of deferred) {
+    results.push({
+      company: name,
+      pending: !limited,
+      limited,
+      ambitionBox: null,
+      glassdoor: null,
+      layoff: null,
+      cached: false
+    });
+  }
+
+  return { results, limited };
 }

@@ -1,6 +1,7 @@
 /**
  * Job Diligence Copilot - Content Script
  * Detects the active LinkedIn job and reports the company to the side panel.
+ * Annotates each job card in the list with a fixed-height badge row.
  */
 
 (function () {
@@ -25,6 +26,32 @@
   );
 
   let lastJobKey = null;
+  let plan = 'free';
+  const API_BASE = 'http://localhost:3000';
+
+  const feed = JDFeed.create({
+    getPlan() {
+      return plan;
+    },
+    companyFromCard(card) {
+      const el = card.querySelector(
+        '.job-card-container__primary-description, .artdeco-entity-lockup__subtitle, a[href*="/company/"]'
+      );
+      return el ? cleanCompanyName(el.textContent) : '';
+    },
+    // One POST for the companies on screen. Cached companies come back at once;
+    // a few uncached ones are fetched per call and the rest are asked for again.
+    fetchBadges(names) {
+      return fetch(API_BASE + '/api/company/badges', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names })
+      }).then((res) => {
+        if (!res.ok) throw new Error('Badge request failed (' + res.status + ')');
+        return res.json();
+      });
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // Safe messaging to background worker
@@ -291,8 +318,32 @@
   let debounceTimer = null;
   function scheduleCheck(delay = 100) {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(processDetection, delay);
+    debounceTimer = setTimeout(() => {
+      processDetection();
+      if (window.location.pathname.includes('/jobs')) feed.annotate();
+    }, delay);
   }
+
+  function isSlotNode(node) {
+    return node instanceof Element && (node.classList.contains('jd-feed-slot') || !!node.closest('.jd-feed-slot'));
+  }
+
+  function ourMutation(mutation) {
+    if (mutation.target instanceof Element && mutation.target.closest('.jd-feed-slot')) return true;
+    const nodes = [...mutation.addedNodes, ...mutation.removedNodes];
+    return nodes.length > 0 && nodes.every(isSlotNode);
+  }
+
+  chrome.storage.local.get('jdPlan', (data) => {
+    plan = data.jdPlan === 'pro' ? 'pro' : 'free';
+    if (window.location.pathname.includes('/jobs')) feed.annotate();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.jdPlan) return;
+    plan = changes.jdPlan.newValue === 'pro' ? 'pro' : 'free';
+    feed.reset();
+    if (window.location.pathname.includes('/jobs')) feed.annotate();
+  });
 
   // 1. Initial check
   scheduleCheck(150);
@@ -332,7 +383,8 @@
   );
 
   // 3. MutationObserver limited to jobs containers
-  const observer = new MutationObserver(() => {
+  const observer = new MutationObserver((mutations) => {
+    if (mutations.every(ourMutation)) return;
     scheduleCheck(200);
   });
 
