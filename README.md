@@ -24,7 +24,10 @@ job-assist/
 │   └── scripts/
 │       ├── verify-setup.mjs <-- Automated connection checker for Milestone 1
 │       └── build-layoffs-dataset.mjs <-- Regenerates data/layoffs.json
-└── extension/              <-- Manifest V3 Chrome Extension (Milestone 2)
+└── extension/              <-- Manifest V3 Chrome Extension
+    ├── content.js          <-- LinkedIn company detection (no on-page UI)
+    ├── background.js       <-- Stores the active job, opens the side panel
+    └── sidepanel.html      <-- Company, reviews, layoffs, last updated (Milestone 6)
 ```
 
 ## Milestone 1: Upfront Setup & Verification
@@ -170,3 +173,9 @@ curl "http://localhost:3000/api/company/diligence?name=Nielsen"
 **Rate limit.** Only cache misses count: 30 fresh lookups per IP per hour. Over the limit the endpoint returns `429` with `Retry-After` before any upstream call. Cached lookups stay available. Override the window with `DILIGENCE_FRESH_LIMIT` and `DILIGENCE_FRESH_WINDOW_SECONDS`. The limiter fails open if Redis is unreachable.
 
 **Checked live:** a compiled fresh Nielsen lookup took about 4 seconds (Serper plus Google News; the plan's ~800 ms estimate is faster than this Serper account responds). The next request returned `cached: true` in about 50 ms, and the key's TTL was 14 days. A raw Redis `GET` from this network is 45 ms and up, so the plan's under-30 ms figure needs an Upstash region closer to the server. A third distinct company, with the limit temporarily set to 2, returned `429` while the cached Nielsen lookup still returned `200`.
+
+## Milestone 6: Chrome Side Panel
+
+Clicking the extension icon opens a side panel. As you move between LinkedIn jobs, the content script reports the company and the panel loads `GET /api/company/diligence`.
+
+The panel shows the company name, AmbitionBox and Glassdoor scores (linked to the profile when we have one), a layoff status (green / amber / red) with a short summary, and the date the data was fetched. Job ids and on-page "detected" badges are not shown. See [`extension/README.md`](extension/README.md) for loading it in Chrome.

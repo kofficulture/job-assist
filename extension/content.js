@@ -1,6 +1,6 @@
 /**
  * Job Diligence Copilot - Content Script
- * Robust LinkedIn Job & Company Detection with Isolated Shadow DOM Indicator
+ * Detects the active LinkedIn job and reports the company to the side panel.
  */
 
 (function () {
@@ -25,10 +25,6 @@
   );
 
   let lastJobKey = null;
-  let shadowRoot = null;
-  let hostElem = null;
-  let isCollapsed = false;
-  let currentJobData = null;
 
   // ---------------------------------------------------------------------------
   // Safe messaging to background worker
@@ -253,278 +249,9 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Shadow DOM Visual Indicator Component
-  // ---------------------------------------------------------------------------
-  function initShadowHost() {
-    if (hostElem) return;
-
-    hostElem = document.createElement('div');
-    hostElem.id = 'job-diligence-copilot-root';
-    hostElem.style.cssText = 'all: initial; display: block !important; position: fixed !important; z-index: 2147483647 !important; bottom: 24px !important; right: 24px !important; pointer-events: auto !important;';
-    
-    const mountTarget = document.body || document.documentElement;
-    if (mountTarget) {
-      mountTarget.appendChild(hostElem);
-    }
-
-    shadowRoot = hostElem.attachShadow({ mode: 'open' });
-
-    // Inject isolated styles
-    const style = document.createElement('style');
-    style.textContent = `
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-      :host {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        color: #0f172a;
-        box-sizing: border-box;
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
-      }
-      *, *::before, *::after {
-        box-sizing: inherit;
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      }
-      .card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 12px;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.15);
-        width: 260px;
-        overflow: hidden;
-        transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-        font-size: 13px;
-        line-height: 1.4;
-      }
-      .card.collapsed {
-        width: auto;
-        border-radius: 9999px;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
-      }
-      .header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: #0A66C2;
-        color: #ffffff;
-        padding: 9px 14px;
-        cursor: pointer;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-weight: 700;
-        font-size: 12px;
-        letter-spacing: 0.02em;
-      }
-      .dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #10B981;
-        box-shadow: 0 0 8px #10B981;
-        animation: pulse 2s infinite;
-      }
-      @keyframes pulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.6; transform: scale(1.15); }
-      }
-      .actions {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .btn {
-        background: rgba(255, 255, 255, 0.2);
-        border: none;
-        color: #fff;
-        border-radius: 4px;
-        padding: 2px 7px;
-        font-size: 12px;
-        cursor: pointer;
-        line-height: 1;
-      }
-      .btn:hover {
-        background: rgba(255, 255, 255, 0.35);
-      }
-      .body {
-        padding: 12px 14px;
-        background: #ffffff;
-      }
-      .field {
-        margin-bottom: 8px;
-      }
-      .label {
-        font-size: 10px;
-        text-transform: uppercase;
-        font-weight: 700;
-        color: #64748b;
-        letter-spacing: 0.04em;
-        margin-bottom: 2px;
-      }
-      .company-name {
-        font-size: 16px;
-        font-weight: 800;
-        color: #0A66C2;
-        word-break: break-word;
-      }
-      .role-title {
-        font-size: 12px;
-        color: #1e293b;
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .loc-text {
-        font-size: 11px;
-        color: #64748b;
-      }
-      .waiting-box {
-        padding: 10px 0;
-        color: #64748b;
-        font-size: 12px;
-        text-align: center;
-        line-height: 1.5;
-      }
-      .footer {
-        margin-top: 10px;
-        padding-top: 8px;
-        border-top: 1px solid #f1f5f9;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 10px;
-        color: #94a3b8;
-      }
-      .badge {
-        background: #ECFDF5;
-        color: #059669;
-        font-weight: 700;
-        padding: 2px 6px;
-        border-radius: 4px;
-        font-size: 10px;
-      }
-    `;
-    shadowRoot.appendChild(style);
-
-    const container = document.createElement('div');
-    container.id = 'container';
-    shadowRoot.appendChild(container);
-  }
-
-  function renderUI(job) {
-    initShadowHost();
-    const container = shadowRoot.querySelector('#container');
-    if (!container) return;
-
-    if (isCollapsed) {
-      container.innerHTML = `
-        <div class="card collapsed">
-          <div class="header" id="jd-toggle" title="Click to expand">
-            <div class="brand">
-              <span class="dot"></span>
-              <span>${job ? escapeHtml(job.companyName) : 'Job Diligence'}</span>
-            </div>
-          </div>
-        </div>
-      `;
-    } else {
-      container.innerHTML = `
-        <div class="card">
-          <div class="header" id="jd-header">
-            <div class="brand">
-              <span class="dot"></span>
-              <span>Job Diligence Copilot</span>
-            </div>
-            <div class="actions">
-              <button class="btn" id="jd-collapse" title="Minimize">−</button>
-            </div>
-          </div>
-          <div class="body">
-            ${
-              job
-                ? `
-              <div class="field">
-                <div class="label">Detected Company</div>
-                <div class="company-name">${escapeHtml(job.companyName)}</div>
-              </div>
-              <div class="footer">
-                <span class="badge">LIVE DETECTED</span>
-                <span>Job ID: ${escapeHtml(job.jobId)}</span>
-              </div>
-            `
-                : `
-              <div class="waiting-box">
-                🔍 <strong>Ready & Listening</strong><br>
-                Click any job listing in the left list to inspect company details.
-              </div>
-            `
-            }
-          </div>
-        </div>
-      `;
-    }
-
-    // Attach listeners inside shadow DOM
-    const toggleEl = shadowRoot.querySelector('#jd-toggle');
-    if (toggleEl) {
-      toggleEl.onclick = () => {
-        isCollapsed = false;
-        renderUI(currentJobData);
-      };
-    }
-
-    const collapseBtn = shadowRoot.querySelector('#jd-collapse');
-    if (collapseBtn) {
-      collapseBtn.onclick = (e) => {
-        e.stopPropagation();
-        isCollapsed = true;
-        renderUI(currentJobData);
-      };
-    }
-  }
-
-  function escapeHtml(str) {
-    return String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  // ---------------------------------------------------------------------------
   // Processing Detected Job
   // ---------------------------------------------------------------------------
-  function processDetection() {
-    if (!isExtensionValid()) {
-      return;
-    }
-
-    // Only operate when on LinkedIn jobs pages
-    if (!window.location.pathname.includes('/jobs')) {
-      if (hostElem) hostElem.style.display = 'none';
-      return;
-    } else {
-      if (hostElem) {
-        hostElem.style.display = 'block';
-        if (document.body && !document.body.contains(hostElem)) {
-          document.body.appendChild(hostElem);
-        }
-      }
-    }
-
-    const job = detectJob();
-    if (!job) {
-      // If we don't have a job yet, ensure the initial UI is visible
-      if (!currentJobData) {
-        renderUI(null);
-      }
-      return;
-    }
-
-    currentJobData = job;
-
+  function publish(job) {
     const jobKey = `${job.jobId}::${job.companyName}`;
     if (jobKey === lastJobKey) return;
     lastJobKey = jobKey;
@@ -546,8 +273,15 @@
       type: 'COMPANY_DETECTED',
       payload: job
     });
+  }
 
-    renderUI(job);
+  function processDetection() {
+    if (!isExtensionValid()) return;
+    if (!window.location.pathname.includes('/jobs')) return;
+
+    const job = detectJob();
+    if (!job) return;
+    publish(job);
   }
 
   // ---------------------------------------------------------------------------
@@ -557,13 +291,10 @@
   let debounceTimer = null;
   function scheduleCheck(delay = 100) {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      processDetection();
-    }, delay);
+    debounceTimer = setTimeout(processDetection, delay);
   }
 
-  // 1. Initial render & check
-  renderUI(null);
+  // 1. Initial check
   scheduleCheck(150);
   scheduleCheck(600);
   scheduleCheck(1500);
@@ -584,13 +315,12 @@
           const cName = cleanCompanyName(companyEl.textContent);
           if (cName) {
             const titleEl = card.querySelector('.job-card-list__title, strong, h3');
-            currentJobData = {
+            publish({
               companyName: cName,
               jobTitle: titleEl ? cleanText(titleEl.textContent) : 'Role',
               location: 'Active Job',
               jobId: card.dataset.jobId || card.dataset.occludableJobId || 'Active'
-            };
-            renderUI(currentJobData);
+            });
           }
         }
         scheduleCheck(100);

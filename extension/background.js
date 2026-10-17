@@ -2,11 +2,20 @@
  * Job Diligence Copilot - Background Service Worker (Manifest V3)
  */
 
+function enableSidePanel() {
+  if (!chrome.sidePanel?.setPanelBehavior) return;
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((error) => {
+    console.warn('[Job Diligence] Could not enable side panel on icon click:', error);
+  });
+}
+
+enableSidePanel();
+
 chrome.runtime.onInstalled.addListener((details) => {
   console.log('[Job Diligence] Extension installed / updated:', details.reason);
+  enableSidePanel();
 });
 
-// Listen for messages from content scripts
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'COMPANY_DETECTED') {
     const { companyName, jobTitle, location, jobId } = message.payload;
@@ -16,7 +25,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       'color: #059669; font-weight: bold;'
     );
 
-    // Save current active job metadata for side panel / popup
     chrome.storage.local.set({
       activeJob: {
         companyName,
@@ -30,5 +38,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ status: 'ACKNOWLEDGED', companyName });
   }
 
-  return true; // Keep channel open for async response
+  return true;
 });

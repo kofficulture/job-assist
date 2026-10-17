@@ -1,6 +1,6 @@
 # Job Diligence Copilot - Chrome Extension (Manifest V3)
 
-This unpacked Chrome extension automatically detects company names, job titles, and locations on LinkedIn job listings in real-time.
+This unpacked Chrome extension detects the company on the LinkedIn job you are viewing and shows AmbitionBox and Glassdoor ratings plus layoff status in the Chrome side panel.
 
 ---
 
@@ -20,18 +20,13 @@ This unpacked Chrome extension automatically detects company names, job titles, 
 
 ---
 
+The backend must be running at `http://localhost:3000` (`cd backend && npm run dev`). The panel calls `GET /api/company/diligence`.
+
 ## How to Test on LinkedIn
 
-1. Open [LinkedIn Jobs](https://www.linkedin.com/jobs/).
-2. Search for any role (e.g. `Software Engineer` in your city/region).
-3. Click between different job listings in the left-hand column.
-4. **Visual Verification:**
-   - Look at the bottom-right corner of the page: a floating **Job Diligence Copilot** card will appear, showing the detected **Company Name**, **Role**, and **Location** in real-time.
-   - Click the minimize (`−`) button to collapse it into a compact pill, or click to expand.
-5. **Console Verification:**
-   - Press `Cmd + Option + I` to open Chrome Developer Tools.
-   - Go to the **Console** tab.
-   - You will see formatted logs whenever you switch jobs:
-     ```
-     [Job Diligence] Detected Company: "Nielsen" | Title: "..." | Location: "..." | Job ID: "..."
-     ```
+1. Click the extension icon. The side panel opens. Nothing is drawn on the LinkedIn page itself.
+2. Open [LinkedIn Jobs](https://www.linkedin.com/jobs/) and click between listings.
+3. The panel updates to the company name, AmbitionBox and Glassdoor scores (with links), a green / amber / red layoff status, and the date that data was fetched.
+4. It does not show a job id or a "live detected" badge.
+
+Reload the extension on `chrome://extensions` after pulling these files. If the panel stays blank, refresh the LinkedIn tab so the content script is current.
