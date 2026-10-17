@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchCompanyBadges, RateLimitError } from '@/lib/diligence';
+import { requireUser } from '@/lib/auth';
+import { fetchCompanyBadges } from '@/lib/diligence';
+import { accountErrorResponse, clientIp } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_NAMES = 40;
-
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim() || 'local';
-  return req.headers.get('x-real-ip') ?? 'local';
-}
 
 /**
  * POST /api/company/badges
@@ -36,21 +32,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await fetchCompanyBadges(names, clientIp(req));
+    const user = await requireUser(req.headers.get('authorization'));
+    const result = await fetchCompanyBadges(names, clientIp(req), user.id);
     return NextResponse.json(result);
   } catch (error: unknown) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        {
-          error: 'Too many fresh company lookups. Cached results are not limited.',
-          limit: error.limit,
-          retryAfterSeconds: error.retryAfterSeconds,
-          results: [],
-          limited: true
-        },
-        { status: 429, headers: { 'Retry-After': String(error.retryAfterSeconds) } }
-      );
-    }
+    const handled = accountErrorResponse(error);
+    if (handled) return handled;
 
     if (error instanceof SerperError) {
       console.error('[Badges API] Serper error:', error.status, error.details);

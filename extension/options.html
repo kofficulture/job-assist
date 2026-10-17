@@ -3,16 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Job Diligence test settings</title>
+    <title>Job Diligence account</title>
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <main>
-      <h1>Test settings</h1>
-      <p>Chooses what the job list shows. Sign-in replaces this switch later.</p>
-      <label><input type="radio" name="plan" value="free" /> Free — locked pill on each job</label>
-      <label><input type="radio" name="plan" value="pro" /> Pro — ratings and layoff marks</label>
+      <h1>Account</h1>
+      <p id="summary">Sign in to check companies. A free account can look up 5 companies a day.</p>
+      <button id="primary" type="button">Sign in with Google</button>
+      <button id="secondary" type="button" hidden>Sign out</button>
     </main>
+    <script src="session.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

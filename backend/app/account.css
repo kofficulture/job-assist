@@ -1,0 +1,48 @@
+body {
+  margin: 0;
+  padding: 32px 20px;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #1c1917;
+  background: #fafaf9;
+}
+
+main { max-width: 440px; margin: 0 auto; }
+
+h1 { font-size: 22px; margin: 0 0 8px; }
+
+p { margin: 0 0 16px; color: #57534e; font-size: 14px; line-height: 1.45; }
+
+label { display: block; margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+
+select, button {
+  font: inherit;
+  font-size: 14px;
+}
+
+select {
+  width: 100%;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid #e7e5e4;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.actions { display: grid; gap: 8px; }
+
+button {
+  border: 1px solid #e7e5e4;
+  background: #fff;
+  border-radius: 10px;
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.primary { background: #1c1917; color: #fff; border-color: #1c1917; text-align: center; }
+
+button:disabled { opacity: 0.6; cursor: default; }
+
+.status { min-height: 1.2em; }
+
+.status.error { color: #b42318; }

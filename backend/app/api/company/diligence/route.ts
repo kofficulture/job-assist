@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchCompanyDiligence, RateLimitError } from '@/lib/diligence';
+import { requireUser } from '@/lib/auth';
+import { fetchCompanyDiligence } from '@/lib/diligence';
+import { accountErrorResponse, clientIp } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_NAME_LENGTH = 120;
 
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim() || 'local';
-  return req.headers.get('x-real-ip') ?? 'local';
-}
-
 /**
  * GET /api/company/diligence?name=[companyName]
  *
  * Reviews + layoff classification in one response, served from a 14-day Redis
- * cache when available. Fresh lookups are rate-limited per IP.
+ * cache when available. Requires a signed-in user. Fresh lookups count toward the
+ * daily free quota, then the hourly per-IP limit.
  */
 export async function GET(req: NextRequest) {
   const rawName = req.nextUrl.searchParams.get('name');
@@ -33,19 +30,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const result = await fetchCompanyDiligence(companyName, clientIp(req));
+    const user = await requireUser(req.headers.get('authorization'));
+    const result = await fetchCompanyDiligence(companyName, clientIp(req), user.id);
     return NextResponse.json(result);
   } catch (error: unknown) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        {
-          error: 'Too many fresh company lookups. Cached results are not limited.',
-          limit: error.limit,
-          retryAfterSeconds: error.retryAfterSeconds
-        },
-        { status: 429, headers: { 'Retry-After': String(error.retryAfterSeconds) } }
-      );
-    }
+    const handled = accountErrorResponse(error);
+    if (handled) return handled;
 
     if (error instanceof SerperError) {
       console.error('[Diligence API] Serper error:', error.status, error.details);

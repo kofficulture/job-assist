@@ -82,6 +82,15 @@ function render(state) {
 
   app.appendChild(el('h1', 'company', state.companyName));
 
+  if (state.phase === 'signedOut') {
+    app.appendChild(el('p', 'status', 'Sign in to see reviews and layoff signals.'));
+    const signIn = el('button', 'retry', 'Sign in with Google');
+    signIn.type = 'button';
+    signIn.addEventListener('click', () => JDSession.signIn());
+    app.appendChild(signIn);
+    return;
+  }
+
   if (state.phase === 'loading') {
     app.appendChild(el('p', 'status', 'Checking reviews and layoffs…'));
     return;
@@ -89,9 +98,12 @@ function render(state) {
 
   if (state.phase === 'error') {
     app.appendChild(el('p', 'error', state.message));
-    const retry = el('button', 'retry', 'Try again');
+    const retry = el('button', 'retry', state.upgrade ? 'Upgrade' : 'Try again');
     retry.type = 'button';
-    retry.addEventListener('click', () => loadCompany(state.companyName, true));
+    retry.addEventListener('click', () => {
+      if (state.upgrade) JDSession.openBilling();
+      else loadCompany(state.companyName, true);
+    });
     app.appendChild(retry);
     return;
   }
@@ -146,8 +158,10 @@ function render(state) {
   if (updated) app.appendChild(el('p', 'updated', `Updated ${updated}`));
 }
 
-function errorMessage(status) {
+function errorMessage(status, code) {
+  if (code === 'daily_quota') return 'You have checked 5 companies today. Upgrade to keep going.';
   if (status === 429) return 'Too many fresh lookups this hour. Companies already checked will still load.';
+  if (status === 503) return 'Company lookups are paused. Try again shortly.';
   if (status === 502) return 'Review lookup failed. Try again in a moment.';
   return 'Could not load company diligence. Is the backend running?';
 }
@@ -164,11 +178,27 @@ async function loadCompany(companyName, force) {
   // cache when one exists. This panel shows the company, the two ratings, the
   // layoff status, and the fetch date — nothing else from the payload.
   try {
-    const res = await fetch(`${API_BASE}/api/company/diligence?name=${encodeURIComponent(companyName)}`);
+    const res = await JDSession.authorizedFetch(`${API_BASE}/api/company/diligence?name=${encodeURIComponent(companyName)}`);
     if (seq !== requestSeq) return;
+    if (res.status === 401) {
+      phase = 'signedOut';
+      render({ phase: 'signedOut', companyName });
+      return;
+    }
     if (!res.ok) {
+      let code = '';
+      try {
+        code = (await res.json()).code || '';
+      } catch {
+        code = '';
+      }
       phase = 'error';
-      render({ phase: 'error', companyName, message: errorMessage(res.status) });
+      render({
+        phase: 'error',
+        companyName,
+        message: errorMessage(res.status, code),
+        upgrade: code === 'daily_quota'
+      });
       return;
     }
     const data = await res.json();
@@ -183,6 +213,11 @@ async function loadCompany(companyName, force) {
     });
   } catch (error) {
     if (seq !== requestSeq) return;
+    if (error && error.code === 'auth') {
+      phase = 'signedOut';
+      render({ phase: 'signedOut', companyName });
+      return;
+    }
     phase = 'error';
     render({ phase: 'error', companyName, message: errorMessage(0) });
   }
@@ -194,9 +229,16 @@ function onActiveJob(job) {
 }
 
 function watchExtension() {
+  JDSession.syncAccount();
   chrome.storage.local.get('activeJob', (data) => onActiveJob(data.activeJob));
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.activeJob) onActiveJob(changes.activeJob.newValue);
+    if (area !== 'local') return;
+    if (changes.activeJob) onActiveJob(changes.activeJob.newValue);
+    if (changes.jdSession && phase === 'signedOut' && shownKey) {
+      chrome.storage.local.get('activeJob', (data) => {
+        if (data.activeJob?.companyName) loadCompany(data.activeJob.companyName, true);
+      });
+    }
   });
 }
 
@@ -254,6 +296,13 @@ function installPreview() {
         dataset: { attribution: 'Data from Layoffs.fyi' },
         news: { headlines: [] }
       }
+    },
+    'Signed out': { phase: 'signedOut', companyName: 'Nielsen' },
+    Quota: {
+      phase: 'error',
+      companyName: 'Nielsen',
+      message: 'You have checked 5 companies today. Upgrade to keep going.',
+      upgrade: true
     },
     Error: { phase: 'error', companyName: 'Nielsen', message: 'Could not load company diligence. Is the backend running?' }
   };

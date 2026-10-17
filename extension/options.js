@@ -1,15 +1,48 @@
-const inputs = document.querySelectorAll('input[name="plan"]');
+const summary = document.getElementById('summary');
+const primary = document.getElementById('primary');
+const secondary = document.getElementById('secondary');
 
-chrome.storage.local.get('jdPlan', (data) => {
-  const plan = data.jdPlan === 'pro' ? 'pro' : 'free';
-  inputs.forEach((input) => {
-    input.checked = input.value === plan;
-  });
+function quotaLine(account) {
+  if (!account || account.plan !== 'pro') {
+    const used = account?.quotaUsed || 0;
+    const limit = account?.quotaLimit || 5;
+    return `Free. ${used} of ${limit} companies used today. Job-list badges stay locked.`;
+  }
+  const until = account.periodEnd
+    ? new Date(account.periodEnd).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '';
+  const product = account.product === 'pass' ? '90-day pass' : 'Monthly';
+  return until ? `${product}. Pro until ${until}.` : 'Pro is active.';
+}
+
+async function render() {
+  const data = await chrome.storage.local.get('jdAccount');
+  const session = await JDSession.read();
+  const account = data.jdAccount;
+
+  if (!session) {
+    summary.textContent = 'Sign in to check companies. A free account can look up 5 companies a day. The job list stays locked until you upgrade.';
+    primary.hidden = false;
+    primary.textContent = 'Sign in with Google';
+    primary.onclick = () => JDSession.signIn();
+    secondary.hidden = true;
+    return;
+  }
+
+  const email = account?.email ? `${account.email}. ` : '';
+  summary.textContent = email + quotaLine(account);
+  primary.hidden = account?.plan === 'pro';
+  primary.textContent = 'Upgrade';
+  primary.onclick = () => JDSession.openBilling();
+  secondary.hidden = false;
+  secondary.onclick = async () => {
+    await JDSession.clear();
+    render();
+  };
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.jdAccount || changes.jdSession)) render();
 });
 
-inputs.forEach((input) => {
-  input.addEventListener('change', () => {
-    if (!input.checked) return;
-    chrome.storage.local.set({ jdPlan: input.value });
-  });
-});
+JDSession.syncAccount().finally(render);

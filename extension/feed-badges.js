@@ -66,6 +66,7 @@
   }
 
   function formatBadge(row) {
+    if (row.quota) return 'Daily limit';
     if (row.limited) return 'Limit reached';
     const hasLayoff = row.layoff === 'CONFIRMED' || row.layoff === 'RECENT_HEADLINES';
     if (row.ambitionBox == null && row.glassdoor == null && !hasLayoff) return 'No ratings';
@@ -85,7 +86,7 @@
     slot.classList.remove('is-locked', 'is-pending');
     slot.classList.add('is-pro');
     const hasLayoff = row.layoff === 'CONFIRMED' || row.layoff === 'RECENT_HEADLINES';
-    if (row.limited || (row.ambitionBox == null && row.glassdoor == null && !hasLayoff)) {
+    if (row.quota || row.limited || (row.ambitionBox == null && row.glassdoor == null && !hasLayoff)) {
       slot.textContent = formatBadge(row);
       return;
     }
@@ -134,21 +135,22 @@
           names.forEach((name) => {
             const key = name.toLowerCase();
             inflight.delete(key);
-            if (data && data.limited && !cache.has(key)) {
-              cache.set(key, { company: name, limited: true, pending: false });
+            if (!cache.has(key) && data && (data.quota || data.limited)) {
+              cache.set(key, { company: name, quota: !!data.quota, limited: !!data.limited, pending: false });
             }
           });
           annotate();
-          if (!data?.limited && results.some((row) => row.pending)) {
+          if (!data?.quota && !data?.limited && results.some((row) => row.pending)) {
             clearTimeout(retryTimer);
             retryTimer = setTimeout(annotate, 700);
           }
         })
-        .catch(() => {
+        .catch((error) => {
           if (seq !== requestSeq) return;
+          names.forEach((name) => inflight.delete(name.toLowerCase()));
+          if (error && error.code === 'auth') return;
           names.forEach((name) => {
             const key = name.toLowerCase();
-            inflight.delete(key);
             if (!cache.has(key)) cache.set(key, { company: name, limited: true, pending: false });
           });
           annotate();

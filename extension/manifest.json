@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Diligence Copilot - Reviews & Layoff Alerts",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Instantly check Glassdoor & AmbitionBox ratings and layoff news while browsing jobs on LinkedIn.",
   "icons": {
     "16": "icons/icon16.png",
@@ -31,6 +31,9 @@
     "sidePanel",
     "activeTab"
   ],
+  "externally_connectable": {
+    "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"]
+  },
   "host_permissions": [
     "*://*.linkedin.com/*",
     "http://localhost:3000/*",
@@ -41,7 +44,7 @@
       "matches": [
         "*://*.linkedin.com/*"
       ],
-      "js": ["feed-badges.js", "content.js"],
+      "js": ["session.js", "feed-badges.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

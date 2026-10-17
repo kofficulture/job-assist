@@ -12,14 +12,22 @@ h1 { font-size: 20px; margin: 0 0 8px; }
 
 p { margin: 0 0 16px; color: #57534e; font-size: 14px; }
 
-label {
+button {
   display: block;
+  width: 100%;
   margin: 0 0 10px;
   padding: 10px 12px;
-  background: #fff;
-  border: 1px solid #e7e5e4;
+  background: #1c1917;
+  color: #fff;
+  border: 1px solid #1c1917;
   border-radius: 10px;
+  font: inherit;
   font-size: 14px;
+  cursor: pointer;
 }
 
-input { margin-right: 8px; }
+button#secondary {
+  background: #fff;
+  color: #1c1917;
+  border-color: #e7e5e4;
+}

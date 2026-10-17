@@ -19,7 +19,10 @@ job-assist/
 │   │   ├── reviews.ts      <-- Serper.dev SERP aggregator + result selection
 │   │   ├── layoffs.ts      <-- Layoffs.fyi matcher + Google News classifier
 │   │   ├── redis.ts        <-- Upstash Redis REST client
-│   │   └── diligence.ts    <-- Combined lookup, 14-day cache, rate limit
+│   │   ├── diligence.ts    <-- Combined lookup, 14-day cache, rate limit
+│   │   ├── auth.ts         <-- Supabase session check (Milestone 8)
+│   │   ├── quota.ts        <-- 5 companies/day, Pro entitlement
+│   │   └── billing.ts      <-- Paddle and Razorpay checkout + webhooks
 │   ├── data/
 │   │   └── layoffs.json    <-- Bundled Layoffs.fyi snapshot (see attribution below)
 │   └── scripts/
@@ -190,4 +193,16 @@ Each job card in the LinkedIn list gets one fixed-height row (22px). Filling tha
 
 Pro loads badges from `POST /api/company/badges` with `{ "names": ["Nielsen", "Wipro"] }`. The response is the AmbitionBox rating, the Glassdoor rating, and the layoff status, from the same 14-day diligence cache. Cached names return immediately. At most 4 uncached names are fetched per call; the rest come back `pending` and the list asks again. The hourly fresh-lookup limit still applies, and a limited name shows "Limit reached" instead of calling Serper again.
 
-Switch the plan from the extension's options page (right-click the icon, then Options). That switch is the test setting until sign-in exists. New cards from infinite scroll are picked up by the existing list observer. Mutations caused by the badge row itself are ignored, so inserting a badge does not retrigger a scan.
+Pro is the paid plan from Milestone 8. Until that payment is confirmed, every card stays on the locked pill and the list does not call the API. New cards from infinite scroll are picked up by the existing list observer. Mutations caused by the badge row itself are ignored, so inserting a badge does not retrigger a scan.
+
+## Milestone 8: Auth, payments, and the daily quota
+
+A lookup now requires a Google sign-in. The extension opens `http://localhost:3000/login`, Supabase completes Google sign-in, and the callback hands the session back to the extension. The options page shows the account. The old Free/Pro switch is gone.
+
+**Free quota.** A signed-in free user can load **5 distinct companies per UTC day**. A cache hit does not count, and neither does a second job at a company already counted that day. The full report still comes back. Over the limit, `429` with `code: "daily_quota"` and no Serper or Google News call. The side panel offers an upgrade. The daily counter fails closed: if Redis cannot answer, the fresh lookup returns `503`. The older hourly limit (30 fresh lookups per IP) still applies to every plan, including Pro, and still fails open.
+
+**Pro.** A paid plan removes the daily cap and unlocks the job-list badges. The record lives in Redis at `entitlement:v1:<user id>` until `periodEnd`. The side panel and the badges only read that plan.
+
+**Checkout.** The billing page asks for a country. India starts a Razorpay checkout (monthly subscription, or a one-time 90-day order). Every other country starts a Paddle checkout at $6.99 / month or $14.99 for 90 days. Webhooks at `POST /api/billing/paddle` and `POST /api/billing/razorpay` check the signature, then grant Pro. Keys stay empty until the sandbox accounts exist; checkout then returns `503` with `code: "billing_unconfigured"`.
+
+Before Google sign-in works, enable the Google provider in Supabase and add `http://localhost:3000/auth/callback` to the redirect allow list. The Google Cloud client uses `https://<project>.supabase.co/auth/v1/callback` as its redirect URI.

@@ -42,11 +42,17 @@
     // One POST for the companies on screen. Cached companies come back at once;
     // a few uncached ones are fetched per call and the rest are asked for again.
     fetchBadges(names) {
-      return fetch(API_BASE + '/api/company/badges', {
+      return JDSession.authorizedFetch(API_BASE + '/api/company/badges', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ names })
-      }).then((res) => {
+      }).then(async (res) => {
+        if (res.status === 401) {
+          await JDSession.clear();
+          const error = new Error('Sign in required');
+          error.code = 'auth';
+          throw error;
+        }
         if (!res.ok) throw new Error('Badge request failed (' + res.status + ')');
         return res.json();
       });
@@ -334,13 +340,21 @@
     return nodes.length > 0 && nodes.every(isSlotNode);
   }
 
-  chrome.storage.local.get('jdPlan', (data) => {
-    plan = data.jdPlan === 'pro' ? 'pro' : 'free';
+  function planOf(account) {
+    if (!account || account.plan !== 'pro') return 'free';
+    if (account.periodEnd && account.periodEnd <= Date.now()) return 'free';
+    return 'pro';
+  }
+
+  chrome.storage.local.get('jdAccount', (data) => {
+    plan = planOf(data.jdAccount);
     if (window.location.pathname.includes('/jobs')) feed.annotate();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.jdPlan) return;
-    plan = changes.jdPlan.newValue === 'pro' ? 'pro' : 'free';
+    if (area !== 'local' || !changes.jdAccount) return;
+    const next = planOf(changes.jdAccount.newValue);
+    if (next === plan) return;
+    plan = next;
     feed.reset();
     if (window.location.pathname.includes('/jobs')) feed.annotate();
   });

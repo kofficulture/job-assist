@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth';
+import { accountErrorResponse, clientIp } from '@/lib/http';
 import { fetchCompanyLayoffs } from '@/lib/layoffs';
+import { chargeFreshLookup } from '@/lib/quota';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,9 +29,13 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const user = await requireUser(req.headers.get('authorization'));
+    await chargeFreshLookup(user.id, companyName, clientIp(req));
     const result = await fetchCompanyLayoffs(companyName);
     return NextResponse.json(result);
   } catch (error: unknown) {
+    const handled = accountErrorResponse(error);
+    if (handled) return handled;
     console.error('[Layoffs API] Error:', error);
     return NextResponse.json({ error: 'Internal server error while fetching layoff data' }, { status: 500 });
   }

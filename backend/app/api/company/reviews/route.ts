@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireUser } from '@/lib/auth';
+import { accountErrorResponse, clientIp } from '@/lib/http';
+import { chargeFreshLookup } from '@/lib/quota';
 import { fetchCompanyReviews, SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -25,9 +28,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const user = await requireUser(req.headers.get('authorization'));
+    await chargeFreshLookup(user.id, companyName, clientIp(req));
     const result = await fetchCompanyReviews(companyName);
     return NextResponse.json(result);
   } catch (error: unknown) {
+    const handled = accountErrorResponse(error);
+    if (handled) return handled;
+
     if (error instanceof SerperError) {
       console.error('[Reviews API] Serper error:', error.status, error.details);
       return NextResponse.json({ error: error.message }, { status: 502 });
