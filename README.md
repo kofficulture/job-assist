@@ -206,3 +206,26 @@ A lookup now requires a Google sign-in. The extension opens `http://localhost:30
 **Checkout.** The billing page asks for a country. India starts a Razorpay checkout (monthly subscription, or a one-time 90-day order). Every other country starts a Paddle checkout at $6.99 / month or $14.99 for 90 days. Webhooks at `POST /api/billing/paddle` and `POST /api/billing/razorpay` check the signature, then grant Pro. Keys stay empty until the sandbox accounts exist; checkout then returns `503` with `code: "billing_unconfigured"`.
 
 Before Google sign-in works, enable the Google provider in Supabase and add `http://localhost:3000/auth/callback` to the redirect allow list. The Google Cloud client uses `https://<project>.supabase.co/auth/v1/callback` as its redirect URI.
+
+
+## Milestone 9: API layer strengthening
+
+Not started. Milestone 8 requires a Supabase session on the lookup routes, so a call with no token gets `401`. This milestone is the design for callers who never sign in. It should be in place before the API is reachable on the public internet.
+
+**What is exposed today.** The Serper key never leaves the server. A request without a session is rejected before any lookup. The signed-in daily counter fails closed. The hourly per-IP limit still fails open. A shared secret baked into the extension is not a fix: the extension is readable, so the secret would be too.
+
+**Quota.** 5 distinct companies per day. Each allowed lookup returns the full report (both ratings and the layoff status). Nothing inside that report is redacted. A cache hit does not count, and neither does a second job at a company already counted that day. Over the limit, `429` with `Retry-After`, and no Serper or Google News call. The inline feed badges in Milestone 7 are a separate gate: free users see a locked pill on the job list, and a paid plan unlocks those badges. That is withheld UI, not a thinner API response.
+
+**Who the 5 belongs to.**
+
+| Caller | Quota key | Notes |
+|---|---|---|
+| Signed in (Milestone 8) | Supabase user id | Free tier stays at 5/day. A paid plan removes the cap. The server checks the session and ignores any LinkedIn id the client also sends. |
+| Not signed in, LinkedIn member id present | Hash of that member id | One LinkedIn account shares one bucket across machines. The raw id is not stored; the Redis key is a hash and it expires with the day. |
+| Not signed in, no member id | Client IP | Same 5/day. Covers a script that never opens LinkedIn, and a page where the id could not be read. |
+
+**LinkedIn member id.** The content script reads the logged-in member id from the LinkedIn page (the profile URN already present in the page) and sends it with the diligence request. The server treats it as a label, not as proof. It cannot check that the browser actually owns that account. Someone who writes a loop can send a new id on every call and get a fresh bucket of 5 each time. The id still does the job it is good at: a person using the extension normally, or replaying one captured request, stays inside one account's 5 companies a day. Inventing ids is the gap that Milestone 8 closes, because a Supabase session is checked by the server and a made-up user id is not.
+
+**When Redis is down.** The daily counter fails closed (`503`) so a Redis outage cannot turn into an unlimited Serper bill. Cached responses can still be returned if the cache read itself works. The existing per-IP hourly burst limit stays as a second brake and can keep failing open.
+
+**Review when this is built.** An unsigned request with one member id can load 5 new companies and gets `429` on the 6th. The same company again still returns from cache. A second made-up member id gets its own 5, which is the accepted hole until sign-in exists. A request with no member id is capped at 5 for that IP. No Serper call is made on a rejected request.
