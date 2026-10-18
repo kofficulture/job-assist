@@ -24,7 +24,13 @@ async function render() {
     summary.textContent = 'Sign in to check companies. A free account can look up 5 companies a day. The job list stays locked until you upgrade.';
     primary.hidden = false;
     primary.textContent = 'Sign in with Google';
-    primary.onclick = () => JDSession.signIn();
+    primary.onclick = async () => {
+      primary.disabled = true;
+      summary.textContent = 'Continue with Google in the browser tab. This page updates when that finishes.';
+      const result = await JDSession.signIn();
+      primary.disabled = false;
+      if (!result || !result.ok) summary.textContent = (result && result.error) || 'Sign-in did not finish.';
+    };
     secondary.hidden = true;
     return;
   }

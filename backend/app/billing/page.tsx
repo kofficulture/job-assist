@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { messageExtension, rememberExtensionId } from '../extension-bridge';
+import { messageExtension, rememberSignInContext } from '../extension-bridge';
 
 const COUNTRIES = [
   ['IN', 'India'],
@@ -62,7 +62,7 @@ export default function BillingPage() {
   const india = country === 'IN';
 
   useEffect(() => {
-    rememberExtensionId();
+    rememberSignInContext();
     setCountry(defaultCountry());
   }, []);
 

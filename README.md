@@ -205,7 +205,7 @@ A lookup now requires a Google sign-in. The extension opens `http://localhost:30
 
 **Checkout.** The billing page asks for a country. India starts a Razorpay checkout (monthly subscription, or a one-time 90-day order). Every other country starts a Paddle checkout at $6.99 / month or $14.99 for 90 days. Webhooks at `POST /api/billing/paddle` and `POST /api/billing/razorpay` check the signature, then grant Pro. Keys stay empty until the sandbox accounts exist; checkout then returns `503` with `code: "billing_unconfigured"`.
 
-Before Google sign-in works, enable the Google provider in Supabase and add `http://localhost:3000/auth/callback` to the redirect allow list. The Google Cloud client uses `https://<project>.supabase.co/auth/v1/callback` as its redirect URI.
+Before Google sign-in works, enable the Google provider in Supabase and add `http://localhost:3000/auth/callback` to the redirect allow list. The Google Cloud client uses `https://<project>.supabase.co/auth/v1/callback` as its redirect URI. Sign in opens in a browser tab. When Google returns, that tab hands the session to the extension and the side panel updates.
 
 
 ## Milestone 9: API layer strengthening

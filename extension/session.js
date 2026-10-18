@@ -22,7 +22,11 @@
     await chrome.storage.local.set({
       jdSession: { accessToken, refreshToken, expiresAt }
     });
-    await this.syncAccount();
+    try {
+      await this.syncAccount();
+    } catch {
+      // The session is stored. A failed account refresh can be retried.
+    }
     return true;
   },
 
@@ -98,9 +102,32 @@
     }
   },
 
-  signIn() {
-    if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.create) return;
-    chrome.tabs.create({ url: JD_API_BASE + '/login?extensionId=' + chrome.runtime.id });
+  async signIn() {
+    if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.tabs.create) {
+      return { ok: false, error: 'Sign-in has to open in a browser tab.' };
+    }
+    const handoff = crypto.randomUUID();
+    const started = await this.read();
+    await chrome.tabs.create({
+      url: JD_API_BASE + '/login?extensionId=' + chrome.runtime.id + '&handoff=' + handoff
+    });
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const current = await this.read();
+      if (current?.accessToken && current.accessToken !== started?.accessToken) return { ok: true };
+      try {
+        const res = await fetch(JD_API_BASE + '/api/auth/handoff?code=' + handoff);
+        if (res.status === 204) continue;
+        if (!res.ok) continue;
+        const body = await res.json();
+        const ok = await this.save(body);
+        if (ok) return { ok: true };
+      } catch {
+        // Keep waiting. The sign-in tab may still be on Google.
+      }
+    }
+    return { ok: false, error: 'Sign-in timed out. Finish Google in the browser tab, then try again.' };
   },
 
   openBilling() {

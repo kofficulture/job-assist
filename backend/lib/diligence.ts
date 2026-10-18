@@ -29,7 +29,7 @@ export interface DiligenceResponse extends DiligencePayload {
 }
 
 export function cacheKey(companyName: string): string {
-  return `diligence:v1:${companyName.toLowerCase()}`;
+  return `diligence:v2:${companyName.toLowerCase()}`;
 }
 
 async function readCache(key: string): Promise<DiligencePayload | null> {

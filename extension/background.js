@@ -43,7 +43,6 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
   }
 });
 
-// Listen for messages from content scripts
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'COMPANY_DETECTED') {
     const { companyName, jobTitle, location, jobId } = message.payload;

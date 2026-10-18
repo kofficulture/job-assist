@@ -1,21 +1,23 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { rememberExtensionId } from '../extension-bridge';
+import { rememberSignInContext } from '../extension-bridge';
 
 export default function LoginPage() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    rememberExtensionId();
+    rememberSignInContext();
   }, []);
 
   async function continueWithGoogle() {
     setBusy(true);
     setStatus('');
+    rememberSignInContext();
     try {
-      const response = await fetch('/api/auth/start');
+      const redirect = new URL('/auth/callback', window.location.origin);
+      const response = await fetch('/api/auth/start?redirect=' + encodeURIComponent(redirect.toString()));
       const body = (await response.json()) as { url?: string; error?: string };
       if (!response.ok || !body.url) {
         setStatus(body.error || 'Google sign-in is unavailable.');

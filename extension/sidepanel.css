@@ -1,17 +1,22 @@
 :root {
   color-scheme: light;
   --ink: #1c1917;
-  --muted: #57534e;
+  --ink-strong: #111827;
+  --muted: #6b6560;
   --faint: #a8a29e;
-  --line: #e7e5e4;
-  --paper: #fafaf9;
-  --card: #ffffff;
-  --link: #0a66c2;
-  --star: #b45309;
-  --green-bg: #ecfdf3;
-  --green-fg: #067647;
-  --amber-bg: #fffaeb;
-  --amber-fg: #b54708;
+  --label: #b0a99f;
+  --source: #c4beb5;
+  --line: #e8e4dc;
+  --track: #e6e1d8;
+  --paper: #ffffff;
+  --link: #1a56db;
+  --star: #9a6b2f;
+  --dot-ab: #c56a1a;
+  --dot-gd: #0e8a4b;
+  --green-bg: #e5f6ec;
+  --green-fg: #157a45;
+  --amber-bg: #fdecd8;
+  --amber-fg: #c2410c;
   --red-bg: #fef3f2;
   --red-fg: #b42318;
 }
@@ -23,122 +28,235 @@ html, body {
   padding: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: Outfit, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.45;
 }
 
 main {
-  padding: 20px 16px 28px;
+  padding: 26px 22px 28px;
   max-width: 420px;
 }
 
-.company {
-  margin: 0 0 18px;
-  font-size: 22px;
-  line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+.company-block {
+  margin: 0 0 26px;
 }
 
 .section-label {
   margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-strong);
+}
+
+.sub-label {
+  margin: 0 0 8px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--label);
 }
 
-.ratings {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.company {
+  margin: 0;
+  font-size: 36px;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.reviews {
+  margin-bottom: 28px;
+}
+
+.reviews-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.reviews-head .section-label { margin: 0; }
+
+.scale {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.rating-row {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  margin-bottom: 20px;
+  padding: 0 0 14px;
 }
 
-.rating {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
+.rating-row + .rating-row {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.rating-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rating-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
+.rating-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.rating-dot.ambitionbox { background: var(--dot-ab); }
+.rating-dot.glassdoor { background: var(--dot-gd); }
+
+.rating-text { min-width: 0; }
+
 .rating-name {
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ink);
   text-decoration: none;
-  margin-bottom: 6px;
 }
 
 a.rating-name:hover { color: var(--link); text-decoration: underline; }
 
-.score {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.score .star { color: var(--star); font-size: 16px; margin-right: 2px; }
-
-.score.missing, .count.missing { color: var(--faint); font-weight: 500; font-size: 14px; }
-
-.count {
-  margin-top: 2px;
+.rating-count {
+  margin-top: 1px;
   font-size: 12px;
   color: var(--muted);
 }
 
-.layoffs { margin-bottom: 18px; }
+.score {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.score .star {
+  color: var(--star);
+  font-size: 15px;
+}
+
+.score.missing {
+  color: var(--faint);
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.rating-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.rating-bar {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.layoffs {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-bottom: 18px;
+}
+
+.layoff-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
 .badge {
-  display: inline-block;
-  margin: 0 0 8px;
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin: 0;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.2;
 }
 
 .badge.green { background: var(--green-bg); color: var(--green-fg); }
 .badge.amber { background: var(--amber-bg); color: var(--amber-fg); }
 .badge.red { background: var(--red-bg); color: var(--red-fg); }
 
-.summary {
-  margin: 0;
-  color: var(--ink);
-}
-
+.records,
 .headlines {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
 }
 
-.headlines li + li { margin-top: 6px; }
+.records li + li,
+.headlines li + li { margin-top: 8px; }
+
+.records a,
+.records li {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.records a:hover { text-decoration: underline; }
+
+.empty-records {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ink);
+}
 
 .headlines a {
   color: var(--link);
+  font-size: 15px;
+  line-height: 1.4;
   text-decoration: none;
 }
 
 .headlines a:hover { text-decoration: underline; }
 
 .attribution {
-  margin: 10px 0 0;
+  margin: 2px 0 0;
   font-size: 11px;
-  color: var(--faint);
+  color: var(--source);
 }
 
-.attribution a { color: var(--faint); }
+.attribution a {
+  color: var(--source);
+  text-decoration: underline;
+}
 
 .updated {
   margin: 0;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .empty, .status, .error {
@@ -151,7 +269,7 @@ a.rating-name:hover { color: var(--link); text-decoration: underline; }
 .retry {
   margin-top: 10px;
   border: 1px solid var(--line);
-  background: var(--card);
+  background: var(--paper);
   border-radius: 8px;
   padding: 6px 10px;
   font: inherit;
@@ -163,7 +281,7 @@ a.rating-name:hover { color: var(--link); text-decoration: underline; }
 
 .preview {
   margin-top: 28px;
-  padding-top: 12px;
+  padding: 12px 22px 24px;
   border-top: 1px dashed var(--line);
 }
 
@@ -178,7 +296,7 @@ a.rating-name:hover { color: var(--link); text-decoration: underline; }
 .preview button {
   margin: 0 6px 6px 0;
   border: 1px solid var(--line);
-  background: var(--card);
+  background: var(--paper);
   border-radius: 999px;
   padding: 4px 8px;
   font: inherit;

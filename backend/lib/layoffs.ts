@@ -312,7 +312,11 @@ function buildSummary(
     return `${companyName} laid off ${size}${rounds} in the last ${months} months (latest: ${formatDate(latest.date)}), per Layoffs.fyi.`;
   }
   if (status === 'RECENT_HEADLINES') {
-    return `${headlines.length} recent news headline${headlines.length === 1 ? '' : 's'} mention layoffs at ${companyName} (latest: ${formatDate(headlines[0].publishedAt)}), but no confirmed Layoffs.fyi record in the last ${months} months.`;
+    const news = `${headlines.length} recent news headline${headlines.length === 1 ? '' : 's'} mention layoffs at ${companyName} (latest: ${formatDate(headlines[0].publishedAt)}). No Layoffs.fyi record in the last ${months} months.`;
+    if (!olderMatches.length) return news;
+    const prior = olderMatches[0];
+    const count = prior.laidOff ? `${prior.laidOff.toLocaleString('en-GB')} employees` : prior.percentage ? `${prior.percentage}% of staff` : 'an undisclosed number';
+    return `${news} Last Layoffs.fyi record: ${count} on ${formatDate(prior.date)}.`;
   }
   if (olderMatches.length) {
     return `No layoffs reported at ${companyName} in the last ${months} months. Last Layoffs.fyi record: ${formatDate(olderMatches[0].date)}.`;
@@ -333,8 +337,9 @@ export async function fetchCompanyLayoffs(
   const sinceIso = since.toISOString().slice(0, 10);
 
   const all = matchDatasetRecords(companyName);
-  const matches = all.filter((r) => r.date >= sinceIso);
-  const olderMatches = all.filter((r) => r.date < sinceIso);
+  const byDateDesc = (a: LayoffRecord, b: LayoffRecord) => b.date.localeCompare(a.date);
+  const matches = all.filter((r) => r.date >= sinceIso).sort(byDateDesc);
+  const olderMatches = all.filter((r) => r.date < sinceIso).sort(byDateDesc);
 
   const news = await fetchNewsHeadlines(companyName, since, lookbackDays);
 
