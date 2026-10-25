@@ -14,9 +14,25 @@ const LAYOFF_BADGE = {
 
 const app = document.getElementById('app');
 
+// Recently viewed companies live only in this browser profile. Nothing is sent
+// to the backend: every successful lookup is snapshotted locally so the list
+// renders instantly, costs no quota, and is unaffected by the shared cache.
+const RECENT_KEY = 'jdRecent';
+const RECENT_STORED = 20;
+const RECENT_SHOWN = 5;
+const RECENT_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+const LAYOFF_TAG = {
+  CONFIRMED: { label: 'Layoffs reported', tone: 'red' },
+  RECENT_HEADLINES: { label: 'Recent layoff news', tone: 'amber' }
+};
+
 let shownKey = null;
 let phase = 'empty';
 let requestSeq = 0;
+let recent = [];
+let signedIn = false;
+let viewState = { phase: 'empty' };
 
 function isExtensionPage() {
   return typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;
@@ -44,6 +60,132 @@ function formatUpdated(timestamp) {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function ratingValue(value) {
+  if (value == null || Number.isNaN(Number(value))) return null;
+  return Number(value);
+}
+
+function relativeTime(at) {
+  const seconds = Math.max(0, Math.round((Date.now() - Number(at || 0)) / 1000));
+  if (seconds < 60) return 'Just now';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+function readRecent() {
+  return new Promise((resolve) => {
+    if (!isExtensionPage()) {
+      resolve(recent);
+      return;
+    }
+    chrome.storage.local.get(RECENT_KEY, (data) => {
+      resolve(Array.isArray(data?.[RECENT_KEY]) ? data[RECENT_KEY] : []);
+    });
+  });
+}
+
+function writeRecent(list) {
+  return new Promise((resolve) => {
+    if (!isExtensionPage()) {
+      resolve();
+      return;
+    }
+    chrome.storage.local.set({ [RECENT_KEY]: list }, resolve);
+  });
+}
+
+async function readSignedIn() {
+  try {
+    const session = await JDSession.read();
+    return Boolean(session && session.accessToken);
+  } catch {
+    return false;
+  }
+}
+
+async function recordRecent(companyName, reviews, layoffs) {
+  const key = companyName.trim().toLowerCase();
+  const now = Date.now();
+  const kept = (await readRecent()).filter((item) => {
+    if (!item || !item.name) return false;
+    if (now - Number(item.at || 0) >= RECENT_MAX_AGE_MS) return false;
+    return String(item.name).trim().toLowerCase() !== key;
+  });
+  recent = [
+    {
+      name: companyName,
+      at: now,
+      ambitionBox: ratingValue(reviews?.ambitionBox?.rating),
+      glassdoor: ratingValue(reviews?.glassdoor?.rating),
+      layoff: layoffs?.status || null
+    },
+    ...kept
+  ].slice(0, RECENT_STORED);
+  await writeRecent(recent);
+}
+
+function recentToday() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const from = start.getTime();
+  return recent
+    .filter((item) => item && item.name && Number(item.at || 0) >= from)
+    .sort((a, b) => Number(b.at) - Number(a.at));
+}
+
+function recentSource(tone, label, value) {
+  const group = el('span', `recent-source ${tone}`);
+  group.appendChild(el('span', 'recent-dot'));
+  group.appendChild(document.createTextNode(value == null ? `${label} n/a` : `${label} ${Number(value).toFixed(1)}`));
+  return group;
+}
+
+function recentRow(item) {
+  const row = el('div', 'recent-row');
+
+  const top = el('div', 'recent-top');
+  const identity = el('div', 'recent-identity');
+  const name = el('button', 'recent-name', item.name);
+  name.type = 'button';
+  name.addEventListener('click', () => loadCompany(item.name, true));
+  identity.appendChild(name);
+  const tag = LAYOFF_TAG[item.layoff];
+  if (tag) identity.appendChild(el('span', `recent-tag ${tag.tone}`, tag.label));
+  top.appendChild(identity);
+  top.appendChild(el('span', 'recent-time', relativeTime(item.at)));
+  row.appendChild(top);
+
+  const meta = el('div', 'recent-meta');
+  meta.appendChild(recentSource('ambitionbox', 'AmbitionBox', item.ambitionBox));
+  meta.appendChild(recentSource('glassdoor', 'Glassdoor', item.glassdoor));
+  row.appendChild(meta);
+
+  return row;
+}
+
+function recentBlock(excludeName) {
+  const ignore = String(excludeName || '').trim().toLowerCase();
+  const items = recentToday()
+    .filter((item) => String(item.name).trim().toLowerCase() !== ignore)
+    .slice(0, RECENT_SHOWN);
+  if (!items.length) return null;
+
+  const section = el('section', 'recent');
+  const head = el('div', 'recent-head');
+  head.appendChild(el('h2', 'section-label', 'Recently viewed'));
+  head.appendChild(el('span', 'scale', 'Today'));
+  section.appendChild(head);
+
+  const list = el('div', 'recent-list');
+  for (const item of items) list.appendChild(recentRow(item));
+  section.appendChild(list);
+
+  return section;
 }
 
 function ratingRow(name, result, tone) {
@@ -98,11 +240,69 @@ function sourceNote() {
   return note;
 }
 
+function signInButton(label) {
+  const button = el('button', 'cta', label || 'Sign in with Google');
+  button.type = 'button';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    const waiting = el('p', 'status', 'Continue with Google in the browser tab. This panel updates when that finishes.');
+    app.appendChild(waiting);
+    const result = await JDSession.signIn();
+    if (result && result.ok) {
+      signedIn = true;
+      if (phase === 'empty') render({ phase: 'empty' });
+      return;
+    }
+    waiting.remove();
+    button.disabled = false;
+    app.appendChild(el('p', 'error', (result && result.error) || 'Sign-in did not finish.'));
+  });
+  return button;
+}
+
+function openAccountPage() {
+  if (typeof chrome === 'undefined') return;
+  if (chrome.runtime?.openOptionsPage) {
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  if (chrome.tabs?.create && chrome.runtime?.getURL) {
+    chrome.tabs.create({ url: chrome.runtime.getURL('options.html') });
+  }
+}
+
+function installAccountButton() {
+  const button = document.getElementById('account');
+  if (!button) return;
+  button.addEventListener('click', openAccountPage);
+}
+
 function render(state) {
+  viewState = state;
   app.replaceChildren();
 
   if (state.phase === 'empty') {
-    app.appendChild(el('p', 'empty', 'Open a job on LinkedIn to see company reviews and layoff signals.'));
+    const intro = el('div', 'empty-intro');
+    intro.appendChild(el('h2', 'section-label', 'Get started'));
+    if (signedIn) {
+      intro.appendChild(el('p', 'empty-title', 'No job open yet'));
+      intro.appendChild(el('p', 'empty-copy', 'Open a job on LinkedIn to see company reviews and layoff signals.'));
+      app.appendChild(intro);
+      const emptyRecent = recentBlock();
+      if (emptyRecent) app.appendChild(emptyRecent);
+    } else {
+      intro.appendChild(el('p', 'empty-title', 'Sign in to get started'));
+      intro.appendChild(
+        el(
+          'p',
+          'empty-copy',
+          'Create a free account to check company reviews and layoff signals while you browse LinkedIn jobs.'
+        )
+      );
+      app.appendChild(intro);
+      app.appendChild(signInButton());
+      app.appendChild(el('p', 'signin-note', 'Free to start · 5 company checks a day'));
+    }
     return;
   }
 
@@ -113,19 +313,7 @@ function render(state) {
 
   if (state.phase === 'signedOut') {
     app.appendChild(el('p', 'status', 'Sign in to see reviews and layoff signals.'));
-    const signIn = el('button', 'retry', 'Sign in with Google');
-    signIn.type = 'button';
-    signIn.addEventListener('click', async () => {
-      signIn.disabled = true;
-      const waiting = el('p', 'status', 'Continue with Google in the browser tab. This panel updates when that finishes.');
-      app.appendChild(waiting);
-      const result = await JDSession.signIn();
-      if (result && result.ok) return;
-      waiting.remove();
-      signIn.disabled = false;
-      app.appendChild(el('p', 'error', (result && result.error) || 'Sign-in did not finish.'));
-    });
-    app.appendChild(signIn);
+    app.appendChild(signInButton());
     return;
   }
 
@@ -143,6 +331,8 @@ function render(state) {
       else loadCompany(state.companyName, true);
     });
     app.appendChild(retry);
+    const errorRecent = recentBlock(state.companyName);
+    if (errorRecent) app.appendChild(errorRecent);
     return;
   }
 
@@ -217,6 +407,9 @@ function render(state) {
 
   const updated = formatUpdated(state.timestamp);
   if (updated) app.appendChild(el('p', 'updated', `Updated ${updated}`));
+
+  const readyRecent = recentBlock(state.companyName);
+  if (readyRecent) app.appendChild(readyRecent);
 }
 
 function recordDate(iso) {
@@ -240,9 +433,9 @@ function recordLabel(record) {
 }
 
 function layoffRecords(dataset) {
-  const recent = Array.isArray(dataset?.matches) ? dataset.matches : [];
+  const recentMatches = Array.isArray(dataset?.matches) ? dataset.matches : [];
   const older = Array.isArray(dataset?.olderMatches) ? dataset.olderMatches : [];
-  const chosen = (recent.length ? recent : older).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const chosen = (recentMatches.length ? recentMatches : older).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
   return chosen.slice(0, 3);
 }
 
@@ -291,6 +484,8 @@ async function loadCompany(companyName, force) {
     }
     const data = await res.json();
     if (seq !== requestSeq) return;
+    await recordRecent(companyName, data.reviews, data.layoffs);
+    if (seq !== requestSeq) return;
     phase = 'ready';
     render({
       phase: 'ready',
@@ -322,19 +517,43 @@ function watchExtension() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.activeJob) onActiveJob(changes.activeJob.newValue);
-    if (changes.jdSession && phase === 'signedOut' && shownKey) {
-      chrome.storage.local.get('activeJob', (data) => {
-        if (data.activeJob?.companyName) loadCompany(data.activeJob.companyName, true);
-      });
+    if (changes.jdRecent && (phase === 'ready' || phase === 'empty' || phase === 'error')) {
+      recent = Array.isArray(changes.jdRecent.newValue) ? changes.jdRecent.newValue : [];
+      render(viewState);
+    }
+    if (changes.jdSession) {
+      signedIn = Boolean(changes.jdSession.newValue && changes.jdSession.newValue.accessToken);
+      if (phase === 'empty') {
+        render({ phase: 'empty' });
+        return;
+      }
+      if (phase === 'signedOut' && shownKey) {
+        chrome.storage.local.get('activeJob', (data) => {
+          if (data.activeJob?.companyName) loadCompany(data.activeJob.companyName, true);
+        });
+      }
     }
   });
 }
 
 function installPreview() {
+  signedIn = true;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const withinToday = (offset) => Math.max(startOfToday.getTime(), Date.now() - offset);
+  recent = [
+    { name: 'Atlassian', at: withinToday(60000), ambitionBox: 3.7, glassdoor: 4.0, layoff: 'RECENT_HEADLINES' },
+    { name: 'Infosys', at: withinToday(2 * 3600000), ambitionBox: 3.7, glassdoor: 4.0, layoff: 'NONE_REPORTED' },
+    { name: 'Zomato', at: withinToday(3 * 3600000), ambitionBox: 3.5, glassdoor: 3.5, layoff: 'CONFIRMED' },
+    { name: 'Nielsen', at: withinToday(5 * 3600000), ambitionBox: 3.9, glassdoor: 3.8, layoff: 'NONE_REPORTED' },
+    { name: 'Flipkart', at: withinToday(6 * 3600000), ambitionBox: 3.9, glassdoor: 4.0, layoff: 'NONE_REPORTED' }
+  ];
+
   const bar = el('div', 'preview');
   bar.appendChild(el('p', null, 'Preview'));
   const samples = {
     Empty: null,
+    'Empty (signed out)': { phase: 'empty', signedOut: true },
     Loading: { phase: 'loading', companyName: 'Nielsen' },
     Clear: {
       phase: 'ready',
@@ -425,11 +644,13 @@ function installPreview() {
       if (!state) {
         phase = 'empty';
         shownKey = null;
+        signedIn = true;
         render({ phase: 'empty' });
         return;
       }
+      signedIn = !state.signedOut;
       phase = state.phase;
-      shownKey = state.companyName.toLowerCase();
+      shownKey = state.companyName ? state.companyName.toLowerCase() : null;
       render(state);
     });
     bar.appendChild(button);
@@ -438,9 +659,15 @@ function installPreview() {
   render({ phase: 'empty' });
 }
 
+installAccountButton();
+
 if (isExtensionPage()) {
-  render({ phase: 'empty' });
   watchExtension();
+  Promise.all([readRecent(), readSignedIn()]).then(([list, isSignedIn]) => {
+    recent = list;
+    signedIn = isSignedIn;
+    render(viewState);
+  });
 } else {
   installPreview();
 }

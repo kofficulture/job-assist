@@ -112,7 +112,7 @@
                   "name": "Tab Title",
                   "fill": "#202124",
                   "content": "Google",
-                  "fontFamily": "Outfit",
+                  "fontFamily": "Inter",
                   "fontSize": 13,
                   "fontWeight": "normal"
                 },
@@ -217,7 +217,7 @@
                   "textGrowth": "fixed-width",
                   "width": "fill_container",
                   "content": "google.com",
-                  "fontFamily": "Outfit",
+                  "fontFamily": "Inter",
                   "fontSize": 13,
                   "fontWeight": "normal"
                 }
@@ -492,7 +492,7 @@
                               "name": "Letter G",
                               "fill": "#4285F4",
                               "content": "G",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             },
@@ -502,7 +502,7 @@
                               "name": "Letter o",
                               "fill": "#EA4335",
                               "content": "o",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             },
@@ -512,7 +512,7 @@
                               "name": "Letter o",
                               "fill": "#FBBC05",
                               "content": "o",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             },
@@ -522,7 +522,7 @@
                               "name": "Letter g",
                               "fill": "#4285F4",
                               "content": "g",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             },
@@ -532,7 +532,7 @@
                               "name": "Letter l",
                               "fill": "#34A853",
                               "content": "l",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             },
@@ -542,7 +542,7 @@
                               "name": "Letter e",
                               "fill": "#EA4335",
                               "content": "e",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 72,
                               "fontWeight": "500"
                             }
@@ -591,7 +591,7 @@
                               "textGrowth": "fixed-width",
                               "width": "fill_container",
                               "content": "Ask Google",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 16,
                               "fontWeight": "normal"
                             },
@@ -636,7 +636,7 @@
                                   "name": "AI Label",
                                   "fill": "#1A73E8",
                                   "content": "AI Mode",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 13,
                                   "fontWeight": "500"
                                 }
@@ -687,7 +687,7 @@
                                       "name": "Do more with AI Mode Title",
                                       "fill": "#202124",
                                       "content": "Do more with AI Mode",
-                                      "fontFamily": "Outfit",
+                                      "fontFamily": "Inter",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -697,7 +697,7 @@
                                       "name": "Do more with AI Mode Sub",
                                       "fill": "#5F6368",
                                       "content": "Create, summarize, plan",
-                                      "fontFamily": "Outfit",
+                                      "fontFamily": "Inter",
                                       "fontSize": 11,
                                       "fontWeight": "normal"
                                     }
@@ -741,7 +741,7 @@
                                       "name": "Create images Title",
                                       "fill": "#202124",
                                       "content": "Create images",
-                                      "fontFamily": "Outfit",
+                                      "fontFamily": "Inter",
                                       "fontSize": 13,
                                       "fontWeight": "500"
                                     },
@@ -751,7 +751,7 @@
                                       "name": "Create images Sub",
                                       "fill": "#5F6368",
                                       "content": "Reimagine, illustrate, edit",
-                                      "fontFamily": "Outfit",
+                                      "fontFamily": "Inter",
                                       "fontSize": 11,
                                       "fontWeight": "normal"
                                     }
@@ -814,7 +814,7 @@
                                     "blur": 2
                                   },
                                   "content": "WhatsApp",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 }
@@ -869,7 +869,7 @@
                                     "blur": 2
                                   },
                                   "content": "Add shortcut",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 }
@@ -903,7 +903,7 @@
                       "name": "Gmail",
                       "fill": "#FFFFFF",
                       "content": "Gmail",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 13,
                       "fontWeight": "normal"
                     },
@@ -913,7 +913,7 @@
                       "name": "Images",
                       "fill": "#FFFFFF",
                       "content": "Images",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 13,
                       "fontWeight": "normal"
                     },
@@ -958,7 +958,7 @@
                       "name": "Wallpaper Name",
                       "fill": "#FFFFFF",
                       "content": "Tessellation Extra 5",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "normal"
                     },
@@ -968,7 +968,7 @@
                       "name": "Wallpaper Author",
                       "fill": "#FFFFFFB3",
                       "content": "Justin Prno — Wall",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "normal"
                     }
@@ -1024,7 +1024,7 @@
                               "name": "Mark Letter",
                               "fill": "#FFFFFF",
                               "content": "D",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 14,
                               "fontWeight": "600"
                             }
@@ -1043,7 +1043,7 @@
                               "name": "Product",
                               "fill": "#1C1917",
                               "content": "Job Diligence",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 13,
                               "fontWeight": "600"
                             },
@@ -1053,7 +1053,7 @@
                               "name": "Product Sub",
                               "fill": "#6B6560",
                               "content": "Reviews & layoffs",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 11,
                               "fontWeight": "normal"
                             }
@@ -1136,7 +1136,7 @@
                               "name": "Company Label",
                               "fill": "#111827",
                               "content": "COMPANY",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 13,
                               "fontWeight": "700",
                               "letterSpacing": 1.4
@@ -1147,7 +1147,7 @@
                               "name": "Company Name",
                               "fill": "#1C1917",
                               "content": "Infosys",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 36,
                               "fontWeight": "500"
                             }
@@ -1175,7 +1175,7 @@
                                   "name": "Reviews Label",
                                   "fill": "#111827",
                                   "content": "REVIEWS",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 13,
                                   "fontWeight": "700",
                                   "letterSpacing": 1.4
@@ -1186,7 +1186,7 @@
                                   "name": "Scale",
                                   "fill": "#A8A29E",
                                   "content": "out of 5",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 }
@@ -1237,7 +1237,7 @@
                                               "name": "AmbitionBox Name",
                                               "fill": "#1C1917",
                                               "content": "AmbitionBox",
-                                              "fontFamily": "Outfit",
+                                              "fontFamily": "Inter",
                                               "fontSize": 14,
                                               "fontWeight": "600"
                                             },
@@ -1247,7 +1247,7 @@
                                               "name": "AmbitionBox Count",
                                               "fill": "#6B6560",
                                               "content": "112 reviews",
-                                              "fontFamily": "Outfit",
+                                              "fontFamily": "Inter",
                                               "fontSize": 12,
                                               "fontWeight": "normal"
                                             }
@@ -1268,7 +1268,7 @@
                                           "name": "AmbitionBox Star",
                                           "fill": "#9A6B2F",
                                           "content": "★",
-                                          "fontFamily": "Outfit",
+                                          "fontFamily": "Inter",
                                           "fontSize": 15,
                                           "fontWeight": "normal"
                                         },
@@ -1278,7 +1278,7 @@
                                           "name": "AmbitionBox Value",
                                           "fill": "#1C1917",
                                           "content": "3.7",
-                                          "fontFamily": "Outfit",
+                                          "fontFamily": "Inter",
                                           "fontSize": 28,
                                           "fontWeight": "500"
                                         }
@@ -1361,7 +1361,7 @@
                                               "name": "Glassdoor Name",
                                               "fill": "#1C1917",
                                               "content": "Glassdoor",
-                                              "fontFamily": "Outfit",
+                                              "fontFamily": "Inter",
                                               "fontSize": 14,
                                               "fontWeight": "600"
                                             },
@@ -1371,7 +1371,7 @@
                                               "name": "Glassdoor Count",
                                               "fill": "#6B6560",
                                               "content": "237 reviews",
-                                              "fontFamily": "Outfit",
+                                              "fontFamily": "Inter",
                                               "fontSize": 12,
                                               "fontWeight": "normal"
                                             }
@@ -1392,7 +1392,7 @@
                                           "name": "Glassdoor Star",
                                           "fill": "#9A6B2F",
                                           "content": "★",
-                                          "fontFamily": "Outfit",
+                                          "fontFamily": "Inter",
                                           "fontSize": 15,
                                           "fontWeight": "normal"
                                         },
@@ -1402,7 +1402,7 @@
                                           "name": "Glassdoor Value",
                                           "fill": "#1C1917",
                                           "content": "4.0",
-                                          "fontFamily": "Outfit",
+                                          "fontFamily": "Inter",
                                           "fontSize": 28,
                                           "fontWeight": "500"
                                         }
@@ -1448,7 +1448,7 @@
                               "name": "Layoffs Label",
                               "fill": "#111827",
                               "content": "LAYOFFS",
-                              "fontFamily": "Outfit",
+                              "fontFamily": "Inter",
                               "fontSize": 13,
                               "fontWeight": "700",
                               "letterSpacing": 1.4
@@ -1467,7 +1467,7 @@
                                   "name": "Panel Status Label",
                                   "fill": "#B0A99F",
                                   "content": "STATUS",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 11,
                                   "fontWeight": "500",
                                   "letterSpacing": 0.6
@@ -1490,7 +1490,7 @@
                                       "name": "Status Label",
                                       "fill": "#157A45",
                                       "content": "No recent layoffs",
-                                      "fontFamily": "Outfit",
+                                      "fontFamily": "Inter",
                                       "fontSize": 14,
                                       "fontWeight": "600"
                                     }
@@ -1512,7 +1512,7 @@
                                   "name": "Panel Records Label",
                                   "fill": "#B0A99F",
                                   "content": "LAYOFFS.FYI",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 11,
                                   "fontWeight": "500",
                                   "letterSpacing": 0.6
@@ -1525,7 +1525,7 @@
                                   "textGrowth": "fixed-width",
                                   "width": "fill_container",
                                   "content": "No records in the last 6 months.",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 15,
                                   "fontWeight": "normal"
                                 },
@@ -1542,8 +1542,9 @@
                                       "name": "Panel Source Lead",
                                       "fill": "#C4BEB5",
                                       "content": "Source:",
-                                      "fontFamily": "Outfit",
-                                      "fontSize": 11
+                                      "fontFamily": "Inter",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
                                     },
                                     {
                                       "type": "text",
@@ -1551,8 +1552,9 @@
                                       "name": "Panel Source Link",
                                       "fill": "#C4BEB5",
                                       "content": "layoffs.fyi",
-                                      "fontFamily": "Outfit",
-                                      "fontSize": 11
+                                      "fontFamily": "Inter",
+                                      "fontSize": 11,
+                                      "fontWeight": "normal"
                                     }
                                   ]
                                 }
@@ -1572,7 +1574,7 @@
                                   "name": "Panel News Label",
                                   "fill": "#B0A99F",
                                   "content": "NEWS",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 11,
                                   "fontWeight": "500",
                                   "letterSpacing": 0.6
@@ -1586,7 +1588,7 @@
                                   "width": "fill_container",
                                   "content": "Infosys co-founder Nandan Nilekani says applied AI is India's biggest opportunity, warns layoffs are inevit...",
                                   "lineHeight": 1.4,
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 15,
                                   "fontWeight": "normal"
                                 }
@@ -1611,7 +1613,7 @@
                                   "name": "Updated",
                                   "fill": "#A8A29E",
                                   "content": "Updated 18 Oct 2026",
-                                  "fontFamily": "Outfit",
+                                  "fontFamily": "Inter",
                                   "fontSize": 12,
                                   "fontWeight": "normal"
                                 }
@@ -1689,7 +1691,7 @@
                       "name": "Alt Mark Letter",
                       "fill": "#FFFFFF",
                       "content": "D",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 14,
                       "fontWeight": "600"
                     }
@@ -1708,7 +1710,7 @@
                       "name": "Alt Product",
                       "fill": "#1C1917",
                       "content": "Job Diligence",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 13,
                       "fontWeight": "600"
                     },
@@ -1718,7 +1720,7 @@
                       "name": "Alt Product Sub",
                       "fill": "#6B6560",
                       "content": "Reviews & layoffs",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "normal"
                     }
@@ -1765,7 +1767,7 @@
                   "name": "Alt Company Label",
                   "fill": "#111827",
                   "content": "COMPANY",
-                  "fontFamily": "Outfit",
+                  "fontFamily": "Inter",
                   "fontSize": 13,
                   "fontWeight": "700",
                   "letterSpacing": 1.4
@@ -1776,7 +1778,7 @@
                   "name": "Alt Company Name",
                   "fill": "#1C1917",
                   "content": "Atlassian",
-                  "fontFamily": "Outfit",
+                  "fontFamily": "Inter",
                   "fontSize": 36,
                   "fontWeight": "500"
                 }
@@ -1796,7 +1798,7 @@
                   "name": "Alt Layoffs Label",
                   "fill": "#111827",
                   "content": "LAYOFFS",
-                  "fontFamily": "Outfit",
+                  "fontFamily": "Inter",
                   "fontSize": 13,
                   "fontWeight": "700",
                   "letterSpacing": 1.4
@@ -1815,7 +1817,7 @@
                       "name": "Status Section Label",
                       "fill": "#B0A99F",
                       "content": "STATUS",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "500",
                       "letterSpacing": 0.6
@@ -1838,7 +1840,7 @@
                           "name": "Amber Label",
                           "fill": "#C2410C",
                           "content": "Recent layoff headlines",
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 14,
                           "fontWeight": "600"
                         }
@@ -1860,7 +1862,7 @@
                       "name": "Records Section Label",
                       "fill": "#B0A99F",
                       "content": "LAYOFFS.FYI",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "500",
                       "letterSpacing": 0.6
@@ -1881,7 +1883,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "11 Mar 2026 · 1,600 laid off",
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 15,
                           "fontWeight": "normal"
                         },
@@ -1893,7 +1895,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "10 Sept 2025 · 200 laid off",
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 15,
                           "fontWeight": "normal"
                         },
@@ -1905,7 +1907,7 @@
                           "textGrowth": "fixed-width",
                           "width": "fill_container",
                           "content": "30 Jul 2025 · 150 laid off",
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 15,
                           "fontWeight": "normal"
                         }
@@ -1924,8 +1926,9 @@
                           "name": "Records Source Lead",
                           "fill": "#C4BEB5",
                           "content": "Source:",
-                          "fontFamily": "Outfit",
-                          "fontSize": 11
+                          "fontFamily": "Inter",
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         },
                         {
                           "type": "text",
@@ -1933,8 +1936,9 @@
                           "name": "Records Source Link",
                           "fill": "#C4BEB5",
                           "content": "layoffs.fyi",
-                          "fontFamily": "Outfit",
-                          "fontSize": 11
+                          "fontFamily": "Inter",
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         }
                       ]
                     }
@@ -1954,7 +1958,7 @@
                       "name": "News Section Label",
                       "fill": "#B0A99F",
                       "content": "NEWS",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 11,
                       "fontWeight": "500",
                       "letterSpacing": 0.6
@@ -1976,7 +1980,7 @@
                           "width": "fill_container",
                           "content": "Atlassian Layoffs: 1,600 Jobs Cut as Software Firm Behind 'Jira' and 'Confluence' Shifts Focus to AI",
                           "lineHeight": 1.4,
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 15,
                           "fontWeight": "normal"
                         },
@@ -1989,7 +1993,7 @@
                           "width": "fill_container",
                           "content": "Atlassian worker laid off, shares 40-min clip",
                           "lineHeight": 1.4,
-                          "fontFamily": "Outfit",
+                          "fontFamily": "Inter",
                           "fontSize": 15,
                           "fontWeight": "normal"
                         }
@@ -2016,7 +2020,7 @@
                       "name": "Alt Updated",
                       "fill": "#A8A29E",
                       "content": "Updated 18 Oct 2026",
-                      "fontFamily": "Outfit",
+                      "fontFamily": "Inter",
                       "fontSize": 12,
                       "fontWeight": "normal"
                     }

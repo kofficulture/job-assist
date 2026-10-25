@@ -8,8 +8,31 @@
   'use strict';
 
   const SLOT_PX = 22;
+  const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap';
+  const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
+
+  // The badge row is injected into the LinkedIn page, which does not ship Inter.
+  // Load the Google font once so `.jd-feed-slot` renders in Inter.
+  function installFont() {
+    if (document.getElementById('jd-inter-font')) return;
+    const head = document.head || document.documentElement;
+    if (!head) return;
+    for (const href of ['https://fonts.googleapis.com', 'https://fonts.gstatic.com']) {
+      const preconnect = document.createElement('link');
+      preconnect.rel = 'preconnect';
+      preconnect.href = href;
+      preconnect.crossOrigin = 'anonymous';
+      head.appendChild(preconnect);
+    }
+    const font = document.createElement('link');
+    font.id = 'jd-inter-font';
+    font.rel = 'stylesheet';
+    font.href = FONT_HREF;
+    head.appendChild(font);
+  }
 
   function installStyles() {
+    installFont();
     if (document.getElementById('jd-feed-styles')) return;
     const style = document.createElement('style');
     style.id = 'jd-feed-styles';
@@ -26,7 +49,7 @@
         overflow: hidden !important;
         white-space: nowrap !important;
         text-overflow: ellipsis !important;
-        font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+        font-family: ${FONT_STACK} !important;
         font-size: 11px !important;
         font-weight: 600 !important;
         line-height: ${SLOT_PX}px !important;
