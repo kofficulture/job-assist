@@ -4,14 +4,63 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Job Diligence account</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <main>
-      <h1>Account</h1>
-      <p id="summary">Sign in to check companies. A free account can look up 5 companies a day.</p>
-      <button id="primary" type="button">Sign in with Google</button>
-      <button id="secondary" type="button" hidden>Sign out</button>
+    <main class="page">
+      <header class="account-head">
+        <span class="avatar" id="avatar" aria-hidden="true">J</span>
+        <div class="identity">
+          <p class="eyebrow">Job Diligence</p>
+          <h1>Account</h1>
+          <p class="sub" id="sub">Sign in to see your plan and usage.</p>
+        </div>
+        <span class="plan-badge" id="plan-badge" hidden>Free</span>
+      </header>
+
+      <section class="usage card" id="usage" hidden>
+        <div class="usage-head">
+          <h2>Today</h2>
+          <span class="usage-count" id="usage-count">0 of 5 checks</span>
+        </div>
+        <div class="meter" id="meter" role="progressbar" aria-label="Company checks used today" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+          <span class="meter-fill" id="meter-fill"></span>
+        </div>
+        <p class="note" id="usage-note"></p>
+      </section>
+
+      <section class="signin-card card" id="signin-card" hidden>
+        <h2>Sign in to get started</h2>
+        <p>Create a free account with Google. Five company checks a day, no card needed.</p>
+        <button id="signin" class="primary" type="button">Sign in with Google</button>
+        <p class="status" id="status" role="status"></p>
+      </section>
+
+      <section class="plans-section">
+        <div class="section-head">
+          <div class="section-title">
+            <h2>Plans</h2>
+            <p id="plans-sub">Pick the plan that fits your search.</p>
+          </div>
+          <div class="region-field">
+            <label for="region">Billing region</label>
+            <select id="region"></select>
+          </div>
+        </div>
+        <div class="plan-grid" id="plans" aria-label="Plans"></div>
+        <p class="price-note" id="price-note">Billed in USD with Paddle. Tax is added at checkout.</p>
+        <div class="checkout" id="checkout">
+          <button id="primary" class="primary" type="button">Upgrade to Monthly</button>
+          <p class="fine" id="fine">You will confirm your billing country on the next step.</p>
+        </div>
+      </section>
+
+      <footer class="foot" id="foot">
+        <button id="secondary" class="ghost" type="button" hidden>Sign out</button>
+      </footer>
     </main>
     <script src="session.js"></script>
     <script src="options.js"></script>

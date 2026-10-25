@@ -37,6 +37,23 @@ interface RazorpayCheckout {
   open: () => void;
 }
 
+interface Prices {
+  currency: string;
+  monthly: number | null;
+  pass: number | null;
+}
+
+function money(minor: number | null, currency: string): string | null {
+  if (minor === null || !Number.isFinite(minor)) return null;
+  const whole = minor % 100 === 0;
+  return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: whole ? 0 : 2
+  }).format(minor / 100);
+}
+
 declare global {
   interface Window {
     Razorpay?: new (options: Record<string, unknown>) => RazorpayCheckout;
@@ -56,6 +73,8 @@ function loadRazorpay(): Promise<void> {
 
 export default function BillingPage() {
   const [country, setCountry] = useState('US');
+  const [chosen, setChosen] = useState<'monthly' | 'pass' | null>(null);
+  const [prices, setPrices] = useState<Prices>({ currency: 'USD', monthly: 699, pass: 1499 });
   const [status, setStatus] = useState('');
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,8 +82,30 @@ export default function BillingPage() {
 
   useEffect(() => {
     rememberSignInContext();
-    setCountry(defaultCountry());
+    const params = new URLSearchParams(window.location.search);
+    const requestedCountry = params.get('country');
+    setCountry(
+      requestedCountry && COUNTRIES.some(([code]) => code === requestedCountry) ? requestedCountry : defaultCountry()
+    );
+    const requested = params.get('product');
+    if (requested === 'monthly' || requested === 'pass') setChosen(requested);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/billing/prices?country=${encodeURIComponent(country)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: Prices | null) => {
+        if (cancelled || !body) return;
+        setPrices(body);
+      })
+      .catch(() => {
+        // Keep the fallback prices.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [country]);
 
   async function accessToken(): Promise<string | null> {
     const response = (await messageExtension({ type: 'JD_GET_SESSION' })) as { accessToken?: string } | null;
@@ -156,13 +197,24 @@ export default function BillingPage() {
     setBusy(false);
   }
 
+  const expectedCurrency = india ? 'INR' : 'USD';
+  const monthlyPrice = prices.currency === expectedCurrency ? money(prices.monthly, expectedCurrency) : null;
+  const passPrice = prices.currency === expectedCurrency ? money(prices.pass, expectedCurrency) : null;
+
   return (
     <>
       <h1>Upgrade</h1>
+      {chosen && (
+        <p className="chosen-plan">
+          Selected: <strong>{chosen === 'monthly' ? 'Monthly' : '90-day pass'}</strong>. Choose your billing country, then continue.
+        </p>
+      )}
       <p>
         {india
-          ? 'India pays in rupees with Razorpay. The monthly price is the one on your Razorpay plan, and the 90-day pass uses the amount configured on the server.'
-          : 'This country pays with Paddle. Monthly is $6.99. The 90-day pass is $14.99. Tax is added by Paddle.'}
+          ? monthlyPrice && passPrice
+            ? `India pays in rupees with Razorpay. Monthly is ${monthlyPrice} and the 90-day pass is ${passPrice}. Tax may apply.`
+            : 'India pays in rupees with Razorpay. The amount is confirmed before payment.'
+          : `This country pays with Paddle. Monthly is ${monthlyPrice ?? '$6.99'}. The 90-day pass is ${passPrice ?? '$14.99'}. Tax is added by Paddle.`}
       </p>
       <label htmlFor="country">Billing country</label>
       <select id="country" value={country} onChange={(event) => setCountry(event.target.value)}>
@@ -173,11 +225,21 @@ export default function BillingPage() {
         ))}
       </select>
       <div className="actions">
-        <button type="button" disabled={busy} onClick={() => buy('monthly')}>
-          {india ? 'Monthly subscription' : 'Monthly · $6.99'}
+        <button
+          type="button"
+          className={chosen === 'monthly' ? 'chosen' : undefined}
+          disabled={busy}
+          onClick={() => buy('monthly')}
+        >
+          {monthlyPrice ? `Monthly · ${monthlyPrice}` : 'Monthly subscription'}
         </button>
-        <button type="button" disabled={busy} onClick={() => buy('pass')}>
-          {india ? '90-day pass' : '90-day pass · $14.99'}
+        <button
+          type="button"
+          className={chosen === 'pass' ? 'chosen' : undefined}
+          disabled={busy}
+          onClick={() => buy('pass')}
+        >
+          {passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}
         </button>
       </div>
       <p className={error ? 'status error' : 'status'}>{status}</p>
