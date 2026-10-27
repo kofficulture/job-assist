@@ -6,6 +6,7 @@
  * ratingValue / reviewCount that Google surfaces as rich-snippet data.
  */
 
+import { glassdoorDomainFor, type CompanyHints } from './company-hints';
 import { findMention } from './company-name';
 
 export interface ReviewPlatformResult {
@@ -52,11 +53,11 @@ const EMPTY: ReviewPlatformResult = { rating: null, reviews: null, url: null };
 const SERPER_ENDPOINT = 'https://google.serper.dev/search';
 const SERPER_TIMEOUT_MS = 10_000;
 
-export function buildQueries(companyName: string): Record<Platform, string> {
+export function buildQueries(companyName: string, hints?: CompanyHints): Record<Platform, string> {
   const quoted = `"${companyName.replace(/"/g, '')}"`;
   return {
     ambitionBox: `site:ambitionbox.com/overview ${quoted} reviews`,
-    glassdoor: `site:glassdoor.co.in/Reviews ${quoted} reviews`
+    glassdoor: `site:${glassdoorDomainFor(hints?.countryCode)}/Reviews ${quoted} reviews`
   };
 }
 
@@ -100,7 +101,34 @@ export function parseReviewsFromSnippet(snippet: string): number | null {
 // Result selection
 // ---------------------------------------------------------------------------
 
-function relevance(companyName: string, r: SerperOrganicResult): number {
+function namesForMatch(companyName: string, hints?: CompanyHints): string[] {
+  const names = [companyName, ...(hints?.aliases || [])]
+    .map((name) => name.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  return names
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5);
+}
+
+const SECOND_LEVEL_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'com.au', 'net.au', 'co.nz', 'co.in', 'com.br',
+  'com.mx', 'co.jp', 'com.sg', 'com.hk', 'co.za', 'com.tr', 'com.cn', 'com.tw'
+]);
+
+function domainRoot(domain: string): string {
+  const labels = domain.toLowerCase().replace(/^www\./i, '').split('.').filter(Boolean);
+  if (labels.length <= 2) return labels[0] || '';
+  const lastTwo = labels.slice(-2).join('.');
+  return (SECOND_LEVEL_SUFFIXES.has(lastTwo) ? labels[labels.length - 3] : labels[labels.length - 2]) || labels[0] || '';
+}
+
+function relevance(names: string[], domain: string | undefined, r: SerperOrganicResult): number {
   let slug = r.link ?? '';
   try {
     slug = decodeURIComponent(slug);
@@ -108,7 +136,16 @@ function relevance(companyName: string, r: SerperOrganicResult): number {
     /* keep raw link */
   }
   const haystack = `${r.title ?? ''} ${r.snippet ?? ''} ${slug.replace(/[-_/.]/g, ' ')}`;
-  return findMention(companyName, haystack).score;
+  let score = 0;
+  for (const name of names) score = Math.max(score, findMention(name, haystack).score);
+
+  // The official domain is a cheap disambiguator ("flipp.com" vs "flipkart").
+  // It only nudges an already-relevant hit, never creates one on its own.
+  const root = domainRoot(String(domain || '')).replace(/[^a-z0-9]/gi, '');
+  if (score > 0 && root.length >= 4 && haystack.toLowerCase().includes(root)) {
+    score = Math.min(1, score + 0.1);
+  }
+  return score;
 }
 
 /** Shape-based preference: canonical company pages beat filtered / single-review pages. */
@@ -140,15 +177,17 @@ function urlShapeScore(platform: Platform, link: string): { score: number; canon
 export function selectBestResult(
   platform: Platform,
   companyName: string,
-  organic: SerperOrganicResult[] | undefined
+  organic: SerperOrganicResult[] | undefined,
+  hints?: CompanyHints
 ): ReviewPlatformResult {
   if (!organic?.length) return EMPTY;
 
   let best: { result: SerperOrganicResult; score: number } | null = null;
+  const names = namesForMatch(companyName, hints);
 
   for (const r of organic) {
     if (!r.link) continue;
-    const rel = relevance(companyName, r);
+    const rel = relevance(names, hints?.domain, r);
     if (rel <= 0) continue; // must mention the company at all
 
     const shape = urlShapeScore(platform, r.link);
@@ -202,13 +241,16 @@ async function serperBatch(queries: string[], apiKey: string): Promise<SerperSea
   return Array.isArray(data) ? data : [data];
 }
 
-export async function fetchCompanyReviews(companyName: string): Promise<CompanyReviewsResponse> {
+export async function fetchCompanyReviews(
+  companyName: string,
+  hints?: CompanyHints
+): Promise<CompanyReviewsResponse> {
   const apiKey = process.env.SERPER_API_KEY;
   if (!apiKey) {
     throw new Error('SERPER_API_KEY is not configured in backend environment');
   }
 
-  const queries = buildQueries(companyName);
+  const queries = buildQueries(companyName, hints);
   const [ambitionData, glassdoorData] = await serperBatch([queries.ambitionBox, queries.glassdoor], apiKey);
 
   // Each Serper `organic[]` entry is one Google result (title, snippet, link, and the
@@ -235,8 +277,8 @@ export async function fetchCompanyReviews(companyName: string): Promise<CompanyR
   //   snippet parse that only accepts an *overall* rating.
   return {
     company: companyName,
-    ambitionBox: selectBestResult('ambitionBox', companyName, ambitionData?.organic),
-    glassdoor: selectBestResult('glassdoor', companyName, glassdoorData?.organic),
+    ambitionBox: selectBestResult('ambitionBox', companyName, ambitionData?.organic, hints),
+    glassdoor: selectBestResult('glassdoor', companyName, glassdoorData?.organic, hints),
     timestamp: Date.now()
   };
 }

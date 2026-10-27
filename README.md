@@ -13,9 +13,12 @@ job-assist/
 │   │   ├── reviews/route.ts   <-- GET /api/company/reviews (Milestone 3)
 │   │   ├── layoffs/route.ts   <-- GET /api/company/layoffs (Milestone 4)
 │   │   ├── diligence/route.ts <-- GET /api/company/diligence (Milestone 5)
+│   │   ├── search/route.ts    <-- GET /api/company/search (free Wikidata typeahead)
 │   │   └── badges/route.ts    <-- POST /api/company/badges (Milestone 7)
 │   ├── lib/
 │   │   ├── company-name.ts <-- Shared company-name normalisation & matching
+│   │   ├── company-search.ts <-- Wikidata typeahead + company filtering
+│   │   ├── company-hints.ts <-- Country, domain, and alias hints for a lookup
 │   │   ├── reviews.ts      <-- Serper.dev SERP aggregator + result selection
 │   │   ├── layoffs.ts      <-- Layoffs.fyi matcher + Google News classifier
 │   │   ├── redis.ts        <-- Upstash Redis REST client
@@ -31,7 +34,7 @@ job-assist/
 └── extension/              <-- Manifest V3 Chrome Extension
     ├── content.js          <-- LinkedIn company detection (no on-page UI)
     ├── background.js       <-- Stores the active job, opens the side panel
-    └── sidepanel.html      <-- Company, reviews, layoffs, last updated (Milestone 6)
+    └── sidepanel.html      <-- Company search, reviews, layoffs, last updated
 ```
 
 ## Milestone 1: Upfront Setup & Verification
@@ -149,6 +152,8 @@ Layoff data is from **[Layoffs.fyi](https://layoffs.fyi)** and is free to use wi
 
 `GET /api/company/diligence?name=[companyName]` is the endpoint the extension should call. It runs the review aggregator and the layoff engine in parallel and returns both.
 
+Optional hint parameters disambiguate a company picked from search: `aliases` (comma-separated), `country`, `countryCode` (`ISO 3166-1 alpha-2`), and `domain`. A LinkedIn lookup sends none of them and keeps the historical India-first behaviour. See [Company search outside LinkedIn](#company-search-outside-linkedin).
+
 ```bash
 curl "http://localhost:3000/api/company/diligence?name=Nielsen"
 ```
@@ -172,7 +177,7 @@ curl "http://localhost:3000/api/company/diligence?name=Nielsen"
 }
 ```
 
-**Cache.** The payload is stored in Upstash Redis for 14 days (`diligence:v1:<lowercased name>`, so `Nielsen` and `nielsen` share an entry). A hit returns the stored payload with `cached: true` and does not call Serper or Google News. `timestamp` stays the time the data was fetched. A Google News failure is returned but not cached, so a blip can't pin a dataset-only layoff status for two weeks. Serper failures return `502` and are not cached. If Redis itself is down, the request is served live and nothing is stored.
+**Cache.** The payload is stored in Upstash Redis for 14 days. A name with no country hint, or a company in India, uses `diligence:v2:<lowercased name>`, so `Nielsen` and `nielsen` share an entry. A company known to be elsewhere uses `diligence:v3:<lowercased name>:<country code>` because its Glassdoor site and Google News edition differ. A hit returns the stored payload with `cached: true` and does not call Serper or Google News. `timestamp` stays the time the data was fetched. A Google News failure is returned but not cached, so a blip can't pin a dataset-only layoff status for two weeks. Serper failures return `502` and are not cached. If Redis itself is down, the request is served live and nothing is stored.
 
 **Rate limit.** Only cache misses count: 30 fresh lookups per IP per hour. Over the limit the endpoint returns `429` with `Retry-After` before any upstream call. Cached lookups stay available. Override the window with `DILIGENCE_FRESH_LIMIT` and `DILIGENCE_FRESH_WINDOW_SECONDS`. The limiter fails open if Redis is unreachable.
 
@@ -182,7 +187,63 @@ curl "http://localhost:3000/api/company/diligence?name=Nielsen"
 
 Clicking the extension icon opens a side panel. As you move between LinkedIn jobs, the content script reports the company and the panel loads `GET /api/company/diligence`.
 
-The panel shows the company name, AmbitionBox and Glassdoor scores (linked to the profile when we have one), a layoff status (green / amber / red) with a short summary, and the date the data was fetched. Job ids and on-page "detected" badges are not shown. See [`extension/README.md`](extension/README.md) for loading it in Chrome.
+The panel shows the company name, AmbitionBox and Glassdoor scores (linked to the profile when we have one), a layoff status (green / amber / red) with a short summary, and the date the data was fetched. Job ids and on-page "detected" badges are not shown. The same panel also searches any company by name, whether or not a LinkedIn job is open. See [`extension/README.md`](extension/README.md) for loading it in Chrome.
+
+## Company search outside LinkedIn
+
+The panel's search field uses a two-tier flow: free company suggestions while you type, then the existing diligence lookup only when you pick something. Typing never calls Serper and never spends a daily lookup.
+
+### `GET /api/company/search?q=flip`
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:3000/api/company/search?q=flip"
+```
+
+```json
+{
+  "query": "flip",
+  "results": [
+    {
+      "id": "Q1381966",
+      "label": "Flipkart",
+      "description": "Indian electronic commerce company",
+      "aliases": ["Flipkart India Private Limited", "Flipkart India Pvt. Ltd.", "flipkart.com"],
+      "industry": "e-commerce",
+      "country": "India",
+      "countryCode": "IN",
+      "domain": "flipkart.com"
+    },
+    {
+      "id": "Q1168317",
+      "label": "Flipboard",
+      "description": "social-network aggregation, magazine-format application",
+      "aliases": [],
+      "industry": null,
+      "country": null,
+      "countryCode": null,
+      "domain": "flipboard.com"
+    }
+  ]
+}
+```
+
+- The endpoint is free but requires a signed-in user, because the same panel starts paid lookups. `q` must be 2–80 characters. Missing or invalid input returns `400`; a Wikidata failure returns `502` with `code: "search_unavailable"`; no token returns `401`.
+- Suggestions come from Wikidata: `wbsearchentities` finds candidates, `wbgetentities` supplies aliases, country, industry, and website, and a small label lookup resolves the country and industry names. Nothing is written to the diligence cache and the daily quota is untouched.
+- Wikidata is a hint, not proof that a company is listed. Results are filtered to organisations: people, albums, films, games, places, proteins, fictional companies, non-profits, and registry shells are dropped, and the English label or an alias must contain the typed text. Search caches live in-process for 10 minutes (2 minutes for an empty result), entities for 24 hours, and labels for 24 hours.
+- The client debounces typing by 180 ms. A cold prefix takes about 3–4 seconds because it makes three sequential Wikidata calls; a repeated prefix returns instantly. The panel shows its loading state during the first call.
+- There is always a **Search the web for “…”** row, including in the no-match state. Picking a suggestion passes its Wikidata hints to `GET /api/company/diligence`; picking the web row looks up the raw text with no hints.
+- Hints make the downstream lookup more accurate: aliases are tried when matching AmbitionBox/Glassdoor results and Layoffs.fyi records, the official domain breaks ties between similarly named companies, the country selects the Glassdoor site (`glassdoor.co.in`, `glassdoor.com`, `glassdoor.co.uk`, …), and the Google News RSS edition (`en-IN`, `en-US`, …) follows the company's country. Non-India lookups use the `diligence:v3` cache key described in Milestone 5.
+
+### Panel states
+
+| State | What it shows |
+|---|---|
+| Idle | Search field, a few example names, recently viewed companies, and the Wikidata/free-typeahead note. |
+| Suggestions | Up to six company rows, then the always-available web-search row. Arrow keys and Enter work. |
+| No match | The exact query is kept, with the web-search row as the only lookup path. |
+| Loading | The search field keeps the query and shows a spinner; the company header and review/layoff skeletons render immediately. |
+| Result | Company name and Wikidata metadata, both ratings, layoff status, Layoffs.fyi records, news headlines, fetch date, and recently viewed. |
 
 ## Milestone 7: Pro feed badges
 

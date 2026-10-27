@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
+import { parseCompanyHints } from '@/lib/company-hints';
 import { fetchCompanyDiligence } from '@/lib/diligence';
 import { accountErrorResponse, clientIp } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
@@ -31,7 +32,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const user = await requireUser(req.headers.get('authorization'));
-    const result = await fetchCompanyDiligence(companyName, clientIp(req), user.id);
+    const hints = parseCompanyHints(req.nextUrl.searchParams);
+    const result = await fetchCompanyDiligence(companyName, clientIp(req), user.id, hints);
     return NextResponse.json(result);
   } catch (error: unknown) {
     const handled = accountErrorResponse(error);

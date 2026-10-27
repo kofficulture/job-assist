@@ -1,6 +1,6 @@
 # Job Diligence Copilot - Chrome Extension (Manifest V3)
 
-This unpacked Chrome extension detects the company on the LinkedIn job you are viewing and shows AmbitionBox and Glassdoor ratings plus layoff status in the Chrome side panel.
+This unpacked Chrome extension detects the company on the LinkedIn job you are viewing and shows AmbitionBox and Glassdoor ratings plus layoff status in the Chrome side panel. The same panel can also search any employer by name.
 
 ---
 
@@ -20,7 +20,7 @@ This unpacked Chrome extension detects the company on the LinkedIn job you are v
 
 ---
 
-The backend must be running at `http://localhost:3000` (`cd backend && npm run dev`). The panel calls `GET /api/company/diligence`.
+The backend must be running at `http://localhost:3000` (`cd backend && npm run dev`). The panel calls `GET /api/company/search` while you type and `GET /api/company/diligence` for the selected company.
 
 ## How to Test on LinkedIn
 
@@ -31,7 +31,28 @@ The backend must be running at `http://localhost:3000` (`cd backend && npm run d
 5. Below the report, **Recently viewed** lists up to five other companies checked today, with both ratings and any layoff flag. The company currently on screen is left out. Clicking a name reloads that company. The same list fills the panel when no job is selected.
 6. When the free daily limit is reached, the panel keeps the limit message and the Upgrade button, and still shows **Recently viewed** underneath.
 
+## How to Search Any Company
+
+1. With no job open, or from a report, click the search field and type at least two characters.
+2. Company suggestions come from Wikidata. They are free: typing does not call Serper or use a daily lookup.
+3. Pick a suggestion to load its reviews and layoffs. Every list also has a **Search the web for “…”** row that runs the typed text directly, which is the only option when nothing matches.
+4. A suggestion is a hint, not proof that the company is listed. The panel passes the suggestion's aliases, country, and domain to the diligence request so the right Glassdoor site and Google News edition are used.
+5. The search field is also the way back to the idle state: the clear button resets the panel. On a report, the query stays in the compact field, and changing it starts a new search.
+6. Search requires the same Google sign-in as a lookup. The first suggestion for a new prefix may take a few seconds; repeated prefixes are cached. The **Searching companies…** row and the result skeletons appear while it works.
+
 The recently viewed list lives only in this browser profile (`chrome.storage.local`, key `jdRecent`). It is never sent to the backend, so it costs no quota and is unaffected by the shared 14-day cache. Up to 20 snapshots are kept for 48 hours.
+
+## Preview Without Chrome
+
+`sidepanel.html` also runs as a normal page when it is not loaded as an extension. Serve the folder and open the page:
+
+```bash
+cd extension
+python3 -m http.server 4173
+# http://localhost:4173/sidepanel.html
+```
+
+The **Preview** row at the bottom renders idle search, suggestions, no-match, loading, result, signed-out, quota, and error states with mock data. No backend or sign-in is needed. The harness is inert inside Chrome because the page detects `chrome.runtime.id`.
 
 ## Account
 
@@ -43,7 +64,7 @@ The profile icon in the panel header opens the account page. It works signed in 
 
 Prices come from `GET /api/billing/prices?country=XX` in minor units. India reads the live Razorpay plan (cached for 10 minutes) and `RAZORPAY_PASS_AMOUNT_PAISE`; other countries use the Paddle prices. If the request fails, the account page falls back to the USD prices and confirms the INR amount at checkout.
 
-Opening the panel on a page other than a LinkedIn job shows a **Sign in to get started** prompt (create a free account with Google) when no session exists. Once signed in, that state shows **No job open yet** plus the recently viewed list.
+Opening the panel on a page other than a LinkedIn job shows a **Sign in to get started** prompt (create a free account with Google) when no session exists. Once signed in, that state is the idle search screen: the search field, a few example names, the recently viewed list, and the typeahead note.
 
 Reload the LinkedIn tab after updating the extension, and again after a payment confirms. The badge row is a fixed height, so the scores appearing do not push the card down again.
 

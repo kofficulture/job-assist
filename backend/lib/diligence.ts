@@ -5,6 +5,7 @@
  * payload in Upstash Redis for 14 days, and rate-limits fresh (cache-miss) lookups.
  */
 
+import { normalizeCountryCode, type CompanyHints } from './company-hints';
 import { fetchCompanyLayoffs, type CompanyLayoffsResponse, type LayoffStatus } from './layoffs';
 import { chargeFreshLookup, isPro, QuotaError, RateLimitError, readEntitlement, remainingDaily } from './quota';
 import { isRedisConfigured, redisCommand } from './redis';
@@ -28,8 +29,15 @@ export interface DiligenceResponse extends DiligencePayload {
   cached: boolean;
 }
 
-export function cacheKey(companyName: string): string {
-  return `diligence:v2:${companyName.toLowerCase()}`;
+export function cacheKey(companyName: string, hints?: CompanyHints): string {
+  const name = companyName.toLowerCase();
+  const countryCode = normalizeCountryCode(hints?.countryCode);
+  // An empty hint and India share the historical key, so LinkedIn lookups keep
+  // their cache. A company known to be elsewhere gets a region-specific key
+  // because its Glassdoor site and Google News edition differ.
+  return countryCode && countryCode !== 'IN'
+    ? `diligence:v3:${name}:${countryCode.toLowerCase()}`
+    : `diligence:v2:${name}`;
 }
 
 async function readCache(key: string): Promise<DiligencePayload | null> {
@@ -53,8 +61,13 @@ async function writeCache(key: string, payload: DiligencePayload): Promise<void>
   }
 }
 
-export async function fetchCompanyDiligence(companyName: string, ip: string, userId: string): Promise<DiligenceResponse> {
-  const key = cacheKey(companyName);
+export async function fetchCompanyDiligence(
+  companyName: string,
+  ip: string,
+  userId: string,
+  hints?: CompanyHints
+): Promise<DiligenceResponse> {
+  const key = cacheKey(companyName, hints);
 
   // One lookup is two Serper searches plus a Google News fetch, so the result is
   // cached for 14 days under the lower-cased company name ("Nielsen" and "nielsen"
@@ -79,8 +92,8 @@ export async function fetchCompanyDiligence(companyName: string, ip: string, use
   await chargeFreshLookup(userId, companyName, ip);
 
   const [reviews, layoffs] = await Promise.all([
-    fetchCompanyReviews(companyName),
-    fetchCompanyLayoffs(companyName)
+    fetchCompanyReviews(companyName, hints),
+    fetchCompanyLayoffs(companyName, undefined, hints)
   ]);
 
   const payload: DiligencePayload = {

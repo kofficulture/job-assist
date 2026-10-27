@@ -13,6 +13,7 @@
  */
 
 import dataset from '@/data/layoffs.json';
+import { newsLocaleFor, type CompanyHints } from './company-hints';
 import { companyNamesMatch, findMention } from './company-name';
 
 export type LayoffStatus = 'NONE_REPORTED' | 'RECENT_HEADLINES' | 'CONFIRMED';
@@ -81,8 +82,9 @@ interface LayoffDataset {
 
 const DATASET = dataset as LayoffDataset;
 
-export function matchDatasetRecords(companyName: string): LayoffRecord[] {
-  return DATASET.records.filter((r) => companyNamesMatch(companyName, r.company));
+export function matchDatasetRecords(companyName: string, aliases: string[] = []): LayoffRecord[] {
+  const names = [companyName, ...aliases];
+  return DATASET.records.filter((record) => names.some((name) => companyNamesMatch(name, record.company)));
 }
 
 // ---------------------------------------------------------------------------
@@ -120,9 +122,10 @@ const COMMENTARY_PATTERN =
 const UGC_PUBLISHERS = /^(?:instagram|facebook|reddit|youtube|x|twitter|linkedin|threads|quora|medium)$/i;
 const MAX_TITLE_LENGTH = 180;
 
-export function buildNewsUrl(companyName: string, lookbackDays: number): string {
+export function buildNewsUrl(companyName: string, lookbackDays: number, hints?: CompanyHints): string {
   const q = `${companyName} layoffs when:${lookbackDays}d`;
-  const params = new URLSearchParams({ q, hl: 'en-IN', gl: 'IN', ceid: 'IN:en' });
+  const locale = newsLocaleFor(hints?.countryCode);
+  const params = new URLSearchParams({ q, ...locale });
   return `https://news.google.com/rss/search?${params.toString()}`;
 }
 
@@ -204,13 +207,23 @@ export function wordPositionInClause(title: string, charIndex: number): number {
 export function classifyHeadline(
   companyName: string,
   item: RawItem,
-  since: Date
+  since: Date,
+  aliases: string[] = []
 ): NewsHeadline | null {
   if (item.publishedAt < since) return null;
   if (item.title.length > MAX_TITLE_LENGTH) return null; // social captions, not headlines
   if (item.publisher && UGC_PUBLISHERS.test(item.publisher.trim())) return null;
 
-  const mention = findMention(companyName, item.title);
+  let mention = findMention(companyName, item.title);
+  for (const alias of aliases) {
+    const candidate = findMention(alias, item.title);
+    if (
+      candidate.score > mention.score ||
+      (candidate.score === mention.score && candidate.index >= 0 && (mention.index < 0 || candidate.index < mention.index))
+    ) {
+      mention = candidate;
+    }
+  }
   if (mention.score < 1) return null; // every significant token (or acronym/compact) must appear
 
   const kw = item.title.match(LAYOFF_KEYWORDS);
@@ -241,10 +254,11 @@ export function classifyHeadline(
 async function fetchNewsHeadlines(
   companyName: string,
   since: Date,
-  lookbackDays: number
+  lookbackDays: number,
+  hints?: CompanyHints
 ): Promise<{ headlines: NewsHeadline[]; error: string | null }> {
   try {
-    const res = await fetch(buildNewsUrl(companyName, lookbackDays), {
+    const res = await fetch(buildNewsUrl(companyName, lookbackDays, hints), {
       headers: { 'User-Agent': 'Mozilla/5.0 (JobDiligenceCopilot/1.0)' },
       cache: 'no-store',
       signal: AbortSignal.timeout(NEWS_TIMEOUT_MS)
@@ -256,7 +270,7 @@ async function fetchNewsHeadlines(
     const headlines: NewsHeadline[] = [];
 
     for (const item of parseRssItems(xml)) {
-      const h = classifyHeadline(companyName, item, since);
+      const h = classifyHeadline(companyName, item, since, hints?.aliases);
       if (!h) continue;
       const key = h.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       if (seen.has(key)) continue;
@@ -330,18 +344,19 @@ function buildSummary(
 
 export async function fetchCompanyLayoffs(
   companyName: string,
-  lookbackDays: number = DEFAULT_LOOKBACK_DAYS
+  lookbackDays: number = DEFAULT_LOOKBACK_DAYS,
+  hints?: CompanyHints
 ): Promise<CompanyLayoffsResponse> {
   const now = new Date();
   const since = new Date(now.getTime() - lookbackDays * DAY_MS);
   const sinceIso = since.toISOString().slice(0, 10);
 
-  const all = matchDatasetRecords(companyName);
+  const all = matchDatasetRecords(companyName, hints?.aliases);
   const byDateDesc = (a: LayoffRecord, b: LayoffRecord) => b.date.localeCompare(a.date);
   const matches = all.filter((r) => r.date >= sinceIso).sort(byDateDesc);
   const olderMatches = all.filter((r) => r.date < sinceIso).sort(byDateDesc);
 
-  const news = await fetchNewsHeadlines(companyName, since, lookbackDays);
+  const news = await fetchNewsHeadlines(companyName, since, lookbackDays, hints);
 
   // Two sources with opposite strengths, combined so that the costly mistake —
   // a red badge on a job listing that isn't warranted — is the hard one to make:
