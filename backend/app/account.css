@@ -73,6 +73,8 @@ select:focus-visible {
 
 .proceed { margin-top: 4px; }
 
+.actions + .status { margin-top: 16px; }
+
 button {
   border: 1px solid #e7e5e4;
   background: #fff;

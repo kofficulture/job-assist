@@ -37,6 +37,13 @@ interface RazorpayCheckout {
   open: () => void;
 }
 
+interface RazorpayPaymentResponse {
+  razorpay_payment_id?: string;
+  razorpay_order_id?: string;
+  razorpay_subscription_id?: string;
+  razorpay_signature?: string;
+}
+
 interface Prices {
   currency: string;
   monthly: number | null;
@@ -156,11 +163,26 @@ export default function BillingPage() {
         });
         if (!account.ok || cancelled) return;
         const body = (await account.json()) as AccountInfo;
-        if (!cancelled && body.plan === 'pro') {
+        if (cancelled) return;
+        if (body.plan === 'pro') {
           setPro(true);
           setPlanInfo(planInfoOf(body));
           setPending(false);
           setWaiting(false);
+          return;
+        }
+
+        // Webhooks can be delayed or unreachable. Reconcile against Razorpay so
+        // a payment that already succeeded still activates Pro.
+        const reconciled = await fetch('/api/billing/reconcile', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!reconciled.ok || cancelled) return;
+        const result = (await reconciled.json()) as AccountInfo;
+        if (!cancelled && result.plan === 'pro') {
+          setPro(true);
+          setPlanInfo(planInfoOf(result));
         }
       } catch {
         // The upgrade UI still works if the account check fails.
@@ -205,6 +227,64 @@ export default function BillingPage() {
     [activatePro]
   );
 
+  const reconcilePro = useCallback(
+    async (token: string): Promise<boolean> => {
+      try {
+        const res = await fetch('/api/billing/reconcile', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return false;
+        const body = (await res.json()) as AccountInfo;
+        if (body.plan !== 'pro') return false;
+        await activatePro(body);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [activatePro]
+  );
+
+  async function confirmPayment(token: string, response: RazorpayPaymentResponse) {
+    const paymentId = response.razorpay_payment_id || '';
+    const signature = response.razorpay_signature || '';
+    const orderId = response.razorpay_order_id || '';
+    const subscriptionId = response.razorpay_subscription_id || '';
+
+    pollToken.current = token;
+    pollStop.current = false;
+    setPending(true);
+    setWaiting(true);
+    setJustPaid(true);
+    setStatus('Payment received. Confirming…');
+
+    if (paymentId && signature && (orderId || subscriptionId)) {
+      try {
+        const res = await fetch('/api/billing/confirm', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ paymentId, orderId, subscriptionId, signature })
+        });
+        if (res.ok) {
+          const body = (await res.json()) as AccountInfo;
+          if (body.plan === 'pro') {
+            await activatePro(body);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to reconciliation and polling.
+      }
+    }
+
+    if (await reconcilePro(token)) return;
+    await pollPro(token);
+  }
+
   async function pollPro(token: string) {
     pollToken.current = token;
     pollStop.current = false;
@@ -240,7 +320,7 @@ export default function BillingPage() {
       if (!token || pollStop.current || rechecking.current) return;
       rechecking.current = true;
       try {
-        await checkPro(token);
+        if (!(await checkPro(token))) await reconcilePro(token);
       } finally {
         rechecking.current = false;
       }
@@ -259,7 +339,7 @@ export default function BillingPage() {
       document.removeEventListener('visibilitychange', onVisible);
       window.clearInterval(timer);
     };
-  }, [pending, pro, checkPro]);
+  }, [pending, pro, checkPro, reconcilePro]);
 
   useEffect(() => {
     return () => {
@@ -268,7 +348,7 @@ export default function BillingPage() {
   }, []);
 
   function selectPlan(product: 'monthly' | 'pass') {
-    if (busy) return;
+    if (busy || pending) return;
     setChosen(product);
     setError(false);
     setStatus('');
@@ -316,9 +396,8 @@ export default function BillingPage() {
           key: body.keyId,
           name: 'Job Diligence',
           description: body.description,
-          handler() {
-            setStatus('Payment received. Waiting for confirmation…');
-            void pollPro(token);
+          handler(response: RazorpayPaymentResponse) {
+            void confirmPayment(token, response || {});
           }
         };
         if (body.subscriptionId) options.subscription_id = body.subscriptionId;
@@ -395,7 +474,7 @@ export default function BillingPage() {
               type="button"
               className={chosen === 'monthly' ? 'plan-option chosen' : 'plan-option'}
               aria-pressed={chosen === 'monthly'}
-              disabled={busy}
+              disabled={busy || pending}
               onClick={() => selectPlan('monthly')}
             >
               <span className="plan-option-name">
@@ -413,7 +492,7 @@ export default function BillingPage() {
               type="button"
               className={chosen === 'pass' ? 'plan-option chosen' : 'plan-option'}
               aria-pressed={chosen === 'pass'}
-              disabled={busy}
+              disabled={busy || pending}
               onClick={() => selectPlan('pass')}
             >
               <span className="plan-option-name">{passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}</span>
@@ -428,14 +507,16 @@ export default function BillingPage() {
             <button
               type="button"
               className="primary proceed"
-              disabled={busy || !chosen}
+              disabled={busy || pending || !chosen}
               onClick={() => chosen && buy(chosen)}
             >
               {busy
                 ? 'Starting checkout…'
-                : chosenPrice
-                  ? `Proceed to payment · ${chosenPrice}`
-                  : 'Proceed to payment'}
+                : pending
+                  ? 'Confirming payment…'
+                  : chosenPrice
+                    ? `Proceed to payment · ${chosenPrice}`
+                    : 'Proceed to payment'}
             </button>
           </div>
           <p className={error ? 'status error' : waiting ? 'status working' : 'status'} aria-live="polite">

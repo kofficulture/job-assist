@@ -85,6 +85,32 @@ function razorpayEnv(): { keyId: string; keySecret: string; planId: string; pass
   return { keyId, keySecret, planId, passAmount };
 }
 
+/** Keys only: enough to verify a checkout signature or read a payment. */
+function razorpayKeys(): { keyId: string; keySecret: string } {
+  const keyId = process.env.RAZORPAY_KEY_ID || '';
+  const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
+  if (!keyId || !keySecret) {
+    throw new BillingConfigError('Razorpay is not configured.');
+  }
+  return { keyId, keySecret };
+}
+
+function razorpayAuth(keys: { keyId: string; keySecret: string }): string {
+  return Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString('base64');
+}
+
+async function razorpayGet<T extends Record<string, unknown>>(path: string, auth: string): Promise<T> {
+  const response = await fetch(`https://api.razorpay.com/v1${path}`, {
+    headers: { Authorization: `Basic ${auth}` },
+    cache: 'no-store'
+  });
+  const body = (await response.json().catch(() => ({}))) as T & { error?: { description?: string } };
+  if (!response.ok) {
+    throw new BillingRequestError(body.error?.description || 'Razorpay could not verify the payment.');
+  }
+  return body;
+}
+
 export interface CheckoutResult {
   provider: 'paddle' | 'razorpay';
   url?: string;
@@ -287,6 +313,121 @@ export async function applyRazorpayEvent(event: unknown, now = Date.now()): Prom
   if (type === 'subscription.cancelled' || type === 'subscription.completed') {
     const currentEnd = Number(subscription.current_end);
     await endProAt(userId, Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now);
+  }
+
+  return null;
+}
+
+export interface RazorpayConfirmation {
+  paymentId: string;
+  orderId?: string;
+  subscriptionId?: string;
+  signature: string;
+}
+
+/**
+ * Confirm a Razorpay checkout from the browser callback, without waiting for a
+ * webhook. The checkout signature is verified with the key secret, then the
+ * payment/subscription is read back from Razorpay before Pro is granted.
+ */
+export async function confirmRazorpay(userId: string, input: RazorpayConfirmation, now = Date.now()): Promise<Entitlement> {
+  const keys = razorpayKeys();
+  const auth = razorpayAuth(keys);
+  const paymentId = input.paymentId.trim();
+  const orderId = (input.orderId || '').trim();
+  const subscriptionId = (input.subscriptionId || '').trim();
+  const signature = input.signature.trim();
+  if (!paymentId || !signature || (!orderId && !subscriptionId)) {
+    throw new BillingRequestError('The payment details are incomplete.');
+  }
+
+  const signed = subscriptionId ? `${paymentId}|${subscriptionId}` : `${orderId}|${paymentId}`;
+  if (!verifyRazorpaySignature(signed, signature, keys.keySecret)) {
+    throw new BillingRequestError('The payment signature is invalid.');
+  }
+
+  if (subscriptionId) {
+    let lastStatus = '';
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 1000));
+      const subscription = await razorpayGet<Record<string, unknown>>(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        auth
+      );
+      if (userIdFrom(asRecord(subscription.notes)) !== userId) {
+        throw new BillingRequestError('This payment belongs to another account.');
+      }
+      lastStatus = typeof subscription.status === 'string' ? subscription.status : '';
+      if (lastStatus === 'active' || lastStatus === 'authenticated') {
+        const currentEnd = Number(subscription.current_end);
+        const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
+        return grantPro({ userId, provider: 'razorpay', product: 'monthly', periodEnd });
+      }
+      if (lastStatus === 'cancelled' || lastStatus === 'completed' || lastStatus === 'halted') break;
+    }
+    throw new BillingRequestError(`The subscription is not active yet (${lastStatus || 'unknown'}).`);
+  }
+
+  const payment = await razorpayGet<Record<string, unknown>>(`/payments/${encodeURIComponent(paymentId)}`, auth);
+  if (typeof payment.order_id === 'string' && payment.order_id !== orderId) {
+    throw new BillingRequestError('The payment does not match this order.');
+  }
+  const status = typeof payment.status === 'string' ? payment.status : '';
+  if (status !== 'captured') {
+    throw new BillingRequestError('The payment is not captured yet.');
+  }
+
+  const paymentNotes = asRecord(payment.notes);
+  let owner = userIdFrom(paymentNotes);
+  let product = productFrom(paymentNotes);
+  if (!owner || !product) {
+    const order = await razorpayGet<Record<string, unknown>>(`/orders/${encodeURIComponent(orderId)}`, auth);
+    const orderNotes = asRecord(order.notes);
+    if (!owner) owner = userIdFrom(orderNotes);
+    if (!product) product = productFrom(orderNotes);
+  }
+  if (owner !== userId) {
+    throw new BillingRequestError('This payment belongs to another account.');
+  }
+  if (product !== 'pass' && product !== 'monthly') {
+    throw new BillingRequestError('This payment is not for a known plan.');
+  }
+
+  const periodEnd = product === 'pass' ? now + PASS_DURATION_MS : now + MONTH_FALLBACK_MS;
+  return grantPro({ userId, provider: 'razorpay', product, periodEnd });
+}
+
+/**
+ * Safety net for a missing or delayed webhook: find a currently active
+ * subscription or a paid, unexpired pass that belongs to this user.
+ */
+export async function reconcileRazorpay(userId: string, now = Date.now()): Promise<Entitlement | null> {
+  const keys = razorpayKeys();
+  const auth = razorpayAuth(keys);
+
+  const subscriptions = await razorpayGet<{ items?: unknown[] }>('/subscriptions?count=100', auth);
+  for (const raw of Array.isArray(subscriptions.items) ? subscriptions.items : []) {
+    const subscription = asRecord(raw);
+    if (userIdFrom(asRecord(subscription.notes)) !== userId) continue;
+    const status = typeof subscription.status === 'string' ? subscription.status : '';
+    if (status !== 'active' && status !== 'authenticated') continue;
+    const currentEnd = Number(subscription.current_end);
+    const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
+    if (periodEnd <= now) continue;
+    return grantPro({ userId, provider: 'razorpay', product: 'monthly', periodEnd });
+  }
+
+  const orders = await razorpayGet<{ items?: unknown[] }>('/orders?count=100', auth);
+  for (const raw of Array.isArray(orders.items) ? orders.items : []) {
+    const order = asRecord(raw);
+    const notes = asRecord(order.notes);
+    if (userIdFrom(notes) !== userId || productFrom(notes) !== 'pass') continue;
+    if (order.status !== 'paid') continue;
+    const created = Number(order.created_at);
+    const start = Number.isFinite(created) && created > 0 ? created * 1000 : now;
+    const periodEnd = start + PASS_DURATION_MS;
+    if (periodEnd <= now) continue;
+    return grantPro({ userId, provider: 'razorpay', product: 'pass', periodEnd });
   }
 
   return null;
