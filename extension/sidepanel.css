@@ -95,22 +95,59 @@ main {
   color: var(--muted);
 }
 
+.pro-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pro-badge[hidden] { display: none; }
+
+.pro-badge:not([hidden]) + .account-button {
+  margin-left: 0;
+}
+
 .account-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   margin-left: auto;
   padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--tile);
+  color: var(--ink);
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.account-button:hover { background: var(--hover); color: var(--ink); }
+.account-button:hover {
+  background: var(--track);
+  border-color: #d6d3d1;
+  color: var(--ink);
+}
+
+.account-button.is-pro {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.account-button.is-pro:hover {
+  border-color: #000;
+  background: #000;
+  color: #fff;
+}
 
 .account-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 

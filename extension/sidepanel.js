@@ -128,6 +128,21 @@ function isProPlan() {
   return plan === 'pro';
 }
 
+function updatePlanChrome() {
+  const pro = isProPlan();
+  const badge = document.getElementById('pro-badge');
+  if (badge) {
+    badge.hidden = !pro;
+    if (pro) badge.textContent = 'Pro';
+  }
+  const account = document.getElementById('account');
+  if (!account) return;
+  account.classList.toggle('is-pro', pro);
+  const label = pro ? 'Pro plan — account and billing' : 'Account and upgrade';
+  account.title = label;
+  account.setAttribute('aria-label', label);
+}
+
 function monogram(label) {
   const words = String(label || '')
     .replace(/[^a-zA-Z0-9 ]+/g, ' ')
@@ -1015,6 +1030,7 @@ function renderCompany(state) {
 
 function render(state) {
   viewState = state;
+  updatePlanChrome();
   const focus = state && state.keepFocus ? captureSearchFocus() : null;
   app.replaceChildren();
 
@@ -1199,14 +1215,15 @@ function refreshView() {
 function watchExtension() {
   JDSession.syncAccount().then((account) => {
     const next = planOf(account);
-    if (next !== plan) {
-      plan = next;
-      refreshView();
-    }
+    const changed = next !== plan;
+    plan = next;
+    updatePlanChrome();
+    if (changed) refreshView();
   });
 
   chrome.storage.local.get(['activeJob', 'jdAccount'], (data) => {
     plan = planOf(data.jdAccount);
+    updatePlanChrome();
     onActiveJob(data.activeJob);
   });
 
@@ -1219,10 +1236,10 @@ function watchExtension() {
     }
     if (changes.jdAccount) {
       const next = planOf(changes.jdAccount.newValue);
-      if (next !== plan) {
-        plan = next;
-        refreshView();
-      }
+      const changed = next !== plan;
+      plan = next;
+      updatePlanChrome();
+      if (changed) refreshView();
     }
     if (changes.jdSession) {
       signedIn = Boolean(changes.jdSession.newValue && changes.jdSession.newValue.accessToken);
@@ -1239,6 +1256,13 @@ function watchExtension() {
       });
     }
   });
+
+  // While the panel stays open, re-check the plan about once a minute so a
+  // payment or webhook that lands late still flips the header to Pro.
+  window.setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
+    JDSession.syncAccount().catch(() => {});
+  }, 60000);
 }
 
 // ---------------------------------------------------------------------------
@@ -1495,6 +1519,15 @@ function installPreview() {
       signedIn = false;
       phase = 'signedOut';
       render({ phase: 'signedOut' });
+    },
+    Pro: () => {
+      signedIn = true;
+      plan = 'pro';
+      render({ phase: 'idle' });
+    },
+    Free: () => {
+      plan = 'free';
+      render({ phase: 'idle' });
     },
     Quota: () => {
       signedIn = true;

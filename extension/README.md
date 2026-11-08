@@ -56,16 +56,16 @@ The **Preview** row at the bottom renders idle search, suggestions, no-match, lo
 
 ## Account
 
-The profile icon in the panel header opens the account page. It works signed in or signed out and shows the current plan, today's usage, all three plans side by side, a billing region selector, and a Sign out button.
+The circular profile icon in the panel header opens the account page. It works signed in or signed out and shows the current plan, today's usage, all three plans side by side, a billing region selector, and a Sign out button. Once Pro is active, a **Pro** pill appears beside the icon and the icon itself switches to the filled dark treatment.
 
 1. **Plans.** Free, Monthly, and the 90-day pass are shown with their features. The **Billing region** selector updates the prices: India shows INR, every other region shows USD ($6.99/month or $14.99 for 90 days). The choice is remembered in `chrome.storage.local` (`jdRegion`). A signed-in free user selects a paid plan and clicks **Upgrade**.
-2. **Checkout.** The billing page opens with the plan and the region already selected. India uses Razorpay (INR); every other country uses Paddle (USD). Pro removes the daily cap and replaces the locked job-list pill with ratings.
+2. **Checkout.** The billing page opens with the plan and the region already selected. India uses Razorpay (INR); every other country uses Paddle (USD). Pro removes the daily cap and replaces the locked job-list pill with ratings. Once the payment registers, the page shows the current plan with the next billing date for Monthly or the expiry date for the 90-day pass.
 3. **Sign in with Google.** The backend must be running, and Google sign-in must be enabled in Supabase. A free account can look up 5 companies a day from the side panel. The plans stay visible while signed out.
 
 Prices come from `GET /api/billing/prices?country=XX` in minor units. India reads the live Razorpay plan (cached for 10 minutes) and `RAZORPAY_PASS_AMOUNT_PAISE`; other countries use the Paddle prices. If the request fails, the account page falls back to the USD prices and confirms the INR amount at checkout.
 
 Opening the panel on a page other than a LinkedIn job shows a **Sign in to get started** prompt (create a free account with Google) when no session exists. Once signed in, that state is the idle search screen: the search field, a few example names, the recently viewed list, and the typeahead note.
 
-Reload the LinkedIn tab after updating the extension, and again after a payment confirms. The badge row is a fixed height, so the scores appearing do not push the card down again.
+Reload the LinkedIn tab after updating the extension. A confirmed payment needs no reload: the billing page refreshes the extension, and the side panel, account page, and LinkedIn badges update on their own. The badge row is a fixed height, so the scores appearing do not push the card down again.
 
 Reload the extension on `chrome://extensions` after pulling these files. If the panel stays blank, refresh the LinkedIn tab so the content script is current.

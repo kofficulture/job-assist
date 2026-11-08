@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { messageExtension, rememberSignInContext } from '../extension-bridge';
 
 const COUNTRIES = [
@@ -43,6 +43,30 @@ interface Prices {
   pass: number | null;
 }
 
+interface AccountInfo {
+  plan?: string;
+  product?: string | null;
+  periodEnd?: number | null;
+}
+
+interface PlanInfo {
+  product: 'monthly' | 'pass' | null;
+  periodEnd: number | null;
+}
+
+function planInfoOf(account: AccountInfo): PlanInfo {
+  return {
+    product: account.product === 'pass' ? 'pass' : account.product === 'monthly' ? 'monthly' : null,
+    periodEnd:
+      typeof account.periodEnd === 'number' && Number.isFinite(account.periodEnd) ? account.periodEnd : null
+  };
+}
+
+function formatDate(ms: number | null): string | null {
+  if (ms === null) return null;
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+}
+
 function money(minor: number | null, currency: string): string | null {
   if (minor === null || !Number.isFinite(minor)) return null;
   const whole = minor % 100 === 0;
@@ -78,6 +102,14 @@ export default function BillingPage() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pro, setPro] = useState(false);
+  const [justPaid, setJustPaid] = useState(false);
+  const [planInfo, setPlanInfo] = useState<PlanInfo>({ product: null, periodEnd: null });
+  const [waiting, setWaiting] = useState(false);
+  const [pending, setPending] = useState(false);
+  const pollStop = useRef(false);
+  const pollToken = useRef<string | null>(null);
+  const rechecking = useRef(false);
   const india = country === 'IN';
 
   useEffect(() => {
@@ -112,26 +144,133 @@ export default function BillingPage() {
     return response?.accessToken || null;
   }
 
-  async function pollPro(token: string) {
-    for (let attempt = 0; attempt < 15; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const account = await fetch('/api/account', { headers: { Authorization: `Bearer ${token}` } });
-      if (!account.ok) continue;
-      const body = (await account.json()) as { plan?: string };
-      if (body.plan === 'pro') {
-        await messageExtension({ type: 'JD_REFRESH' });
-        setError(false);
-        setStatus('Pro is active. Reload the LinkedIn tab to see the job-list badges.');
-        return;
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const token = await accessToken();
+      if (!token || cancelled) return;
+      try {
+        const account = await fetch('/api/account', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store'
+        });
+        if (!account.ok || cancelled) return;
+        const body = (await account.json()) as AccountInfo;
+        if (!cancelled && body.plan === 'pro') {
+          setPro(true);
+          setPlanInfo(planInfoOf(body));
+          setPending(false);
+          setWaiting(false);
+        }
+      } catch {
+        // The upgrade UI still works if the account check fails.
       }
-    }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const activatePro = useCallback(async (account: AccountInfo) => {
+    pollStop.current = true;
+    setPro(true);
+    setPlanInfo(planInfoOf(account));
+    setPending(false);
+    setWaiting(false);
     setError(false);
-    setStatus('Payment submitted. Pro unlocks when the payment notification arrives. Reload the extension options page in a minute.');
+    setStatus('');
+    try {
+      await messageExtension({ type: 'JD_REFRESH' });
+    } catch {
+      // The plan is active on the server. The extension syncs again when it opens.
+    }
+  }, []);
+
+  const checkPro = useCallback(
+    async (token: string): Promise<boolean> => {
+      try {
+        const account = await fetch('/api/account', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store'
+        });
+        if (!account.ok) return false;
+        const body = (await account.json()) as AccountInfo;
+        if (body.plan !== 'pro') return false;
+        await activatePro(body);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [activatePro]
+  );
+
+  async function pollPro(token: string) {
+    pollToken.current = token;
+    pollStop.current = false;
+    setPending(true);
+    setWaiting(true);
+    setJustPaid(true);
+    setStatus('Payment received. Activating Pro…');
+
+    // Poll quickly for three minutes, then keep checking on focus and every 30s.
+    const deadline = Date.now() + 3 * 60 * 1000;
+    while (!pollStop.current && Date.now() < deadline) {
+      if (await checkPro(token)) return;
+      if (pollStop.current) return;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    if (pollStop.current) return;
+    setWaiting(false);
+    setError(false);
+    setStatus(
+      'Payment received. Confirmation is taking longer than usual — Pro will activate automatically as soon as it clears. You can close this tab.'
+    );
   }
+
+  // Re-check when the tab regains focus, and slowly while it stays open, so a
+  // delayed webhook still unlocks Pro without asking the user to reload anything.
+  useEffect(() => {
+    if (!pending || pro) return;
+    let cancelled = false;
+
+    const recheck = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return;
+      const token = pollToken.current;
+      if (!token || pollStop.current || rechecking.current) return;
+      rechecking.current = true;
+      try {
+        await checkPro(token);
+      } finally {
+        rechecking.current = false;
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void recheck();
+    };
+
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(onVisible, 30000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
+  }, [pending, pro, checkPro]);
+
+  useEffect(() => {
+    return () => {
+      pollStop.current = true;
+    };
+  }, []);
 
   async function buy(product: 'monthly' | 'pass') {
     setBusy(true);
     setError(false);
+    setChosen(product);
     setStatus('Starting checkout…');
     try {
       const token = await accessToken();
@@ -200,49 +339,84 @@ export default function BillingPage() {
   const expectedCurrency = india ? 'INR' : 'USD';
   const monthlyPrice = prices.currency === expectedCurrency ? money(prices.monthly, expectedCurrency) : null;
   const passPrice = prices.currency === expectedCurrency ? money(prices.pass, expectedCurrency) : null;
+  const activeProduct = planInfo.product || chosen;
+  const activePlanName = activeProduct === 'pass' ? '90-day pass' : activeProduct === 'monthly' ? 'Monthly plan' : 'Pro plan';
+  const activeEndsAt = formatDate(planInfo.periodEnd);
+  const activeDateLabel = activeProduct === 'pass' ? 'Expires' : 'Next billing';
 
   return (
     <>
-      <h1>Upgrade</h1>
-      {chosen && (
-        <p className="chosen-plan">
-          Selected: <strong>{chosen === 'monthly' ? 'Monthly' : '90-day pass'}</strong>. Choose your billing country, then continue.
-        </p>
+      <h1>{pro ? "You're on Pro" : 'Upgrade'}</h1>
+      {pro ? (
+        <div className="pro-success" role="status" aria-live="polite">
+          <span className="pro-success-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m5 12.5 4.2 4.2L19 7" />
+            </svg>
+          </span>
+          <div className="pro-success-copy">
+            <strong>{justPaid ? 'Payment successful — Pro is active' : 'Pro is active'}</strong>
+            <p>
+              {justPaid
+                ? 'Unlimited company checks and job-list badges are unlocked. The extension updated automatically, so there is nothing to reload.'
+                : 'Unlimited company checks and job-list badges are unlocked on this account.'}
+            </p>
+            <div className="pro-plan">
+              <span className="pro-plan-tag">Current plan</span>
+              <span className="pro-plan-name">{activePlanName}</span>
+              {activeEndsAt && (
+                <span className="pro-plan-date">
+                  {activeDateLabel}: {activeEndsAt}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {chosen && (
+            <p className="chosen-plan">
+              Selected: <strong>{chosen === 'monthly' ? 'Monthly' : '90-day pass'}</strong>. Choose your billing country, then continue.
+            </p>
+          )}
+          <p>
+            {india
+              ? monthlyPrice && passPrice
+                ? `India pays in rupees with Razorpay. Monthly is ${monthlyPrice} and the 90-day pass is ${passPrice}. Tax may apply.`
+                : 'India pays in rupees with Razorpay. The amount is confirmed before payment.'
+              : `This country pays with Paddle. Monthly is ${monthlyPrice ?? '$6.99'}. The 90-day pass is ${passPrice ?? '$14.99'}. Tax is added by Paddle.`}
+          </p>
+          <label htmlFor="country">Billing country</label>
+          <select id="country" value={country} onChange={(event) => setCountry(event.target.value)}>
+            {COUNTRIES.map(([code, name]) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <div className="actions">
+            <button
+              type="button"
+              className={chosen === 'monthly' ? 'chosen' : undefined}
+              disabled={busy}
+              onClick={() => buy('monthly')}
+            >
+              {monthlyPrice ? `Monthly · ${monthlyPrice}` : 'Monthly subscription'}
+            </button>
+            <button
+              type="button"
+              className={chosen === 'pass' ? 'chosen' : undefined}
+              disabled={busy}
+              onClick={() => buy('pass')}
+            >
+              {passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}
+            </button>
+          </div>
+          <p className={error ? 'status error' : waiting ? 'status working' : 'status'} aria-live="polite">
+            {status}
+          </p>
+        </>
       )}
-      <p>
-        {india
-          ? monthlyPrice && passPrice
-            ? `India pays in rupees with Razorpay. Monthly is ${monthlyPrice} and the 90-day pass is ${passPrice}. Tax may apply.`
-            : 'India pays in rupees with Razorpay. The amount is confirmed before payment.'
-          : `This country pays with Paddle. Monthly is ${monthlyPrice ?? '$6.99'}. The 90-day pass is ${passPrice ?? '$14.99'}. Tax is added by Paddle.`}
-      </p>
-      <label htmlFor="country">Billing country</label>
-      <select id="country" value={country} onChange={(event) => setCountry(event.target.value)}>
-        {COUNTRIES.map(([code, name]) => (
-          <option key={code} value={code}>
-            {name}
-          </option>
-        ))}
-      </select>
-      <div className="actions">
-        <button
-          type="button"
-          className={chosen === 'monthly' ? 'chosen' : undefined}
-          disabled={busy}
-          onClick={() => buy('monthly')}
-        >
-          {monthlyPrice ? `Monthly · ${monthlyPrice}` : 'Monthly subscription'}
-        </button>
-        <button
-          type="button"
-          className={chosen === 'pass' ? 'chosen' : undefined}
-          disabled={busy}
-          onClick={() => buy('pass')}
-        >
-          {passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}
-        </button>
-      </div>
-      <p className={error ? 'status error' : 'status'}>{status}</p>
     </>
   );
 }
