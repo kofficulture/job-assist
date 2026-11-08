@@ -43,25 +43,35 @@ select:focus-visible {
 
 .actions { display: grid; gap: 8px; }
 
+.actions button.plan-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .actions button.chosen {
   border-color: #1c1917;
   box-shadow: 0 0 0 1px #1c1917;
 }
 
-.actions button.chosen::after {
-  content: "Selected";
-  float: right;
-  color: #157a45;
-  font-size: 12px;
-  font-weight: 600;
+.plan-option-name { min-width: 0; }
+
+.plan-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #157a45;
+  color: #fff;
 }
 
-.chosen-plan {
-  padding: 10px 12px;
-  border: 1px solid #e7e5e4;
-  border-radius: 10px;
-  background: #fff;
-}
+.plan-check svg { display: block; }
+
+.proceed { margin-top: 4px; }
 
 button {
   border: 1px solid #e7e5e4;

@@ -97,7 +97,7 @@ function loadRazorpay(): Promise<void> {
 
 export default function BillingPage() {
   const [country, setCountry] = useState('US');
-  const [chosen, setChosen] = useState<'monthly' | 'pass' | null>(null);
+  const [chosen, setChosen] = useState<'monthly' | 'pass' | null>('monthly');
   const [prices, setPrices] = useState<Prices>({ currency: 'USD', monthly: 699, pass: 1499 });
   const [status, setStatus] = useState('');
   const [error, setError] = useState(false);
@@ -267,6 +267,13 @@ export default function BillingPage() {
     };
   }, []);
 
+  function selectPlan(product: 'monthly' | 'pass') {
+    if (busy) return;
+    setChosen(product);
+    setError(false);
+    setStatus('');
+  }
+
   async function buy(product: 'monthly' | 'pass') {
     setBusy(true);
     setError(false);
@@ -339,6 +346,7 @@ export default function BillingPage() {
   const expectedCurrency = india ? 'INR' : 'USD';
   const monthlyPrice = prices.currency === expectedCurrency ? money(prices.monthly, expectedCurrency) : null;
   const passPrice = prices.currency === expectedCurrency ? money(prices.pass, expectedCurrency) : null;
+  const chosenPrice = chosen === 'monthly' ? monthlyPrice : chosen === 'pass' ? passPrice : null;
   const activeProduct = planInfo.product || chosen;
   const activePlanName = activeProduct === 'pass' ? '90-day pass' : activeProduct === 'monthly' ? 'Monthly plan' : 'Pro plan';
   const activeEndsAt = formatDate(planInfo.periodEnd);
@@ -374,18 +382,6 @@ export default function BillingPage() {
         </div>
       ) : (
         <>
-          {chosen && (
-            <p className="chosen-plan">
-              Selected: <strong>{chosen === 'monthly' ? 'Monthly' : '90-day pass'}</strong>. Choose your billing country, then continue.
-            </p>
-          )}
-          <p>
-            {india
-              ? monthlyPrice && passPrice
-                ? `India pays in rupees with Razorpay. Monthly is ${monthlyPrice} and the 90-day pass is ${passPrice}. Tax may apply.`
-                : 'India pays in rupees with Razorpay. The amount is confirmed before payment.'
-              : `This country pays with Paddle. Monthly is ${monthlyPrice ?? '$6.99'}. The 90-day pass is ${passPrice ?? '$14.99'}. Tax is added by Paddle.`}
-          </p>
           <label htmlFor="country">Billing country</label>
           <select id="country" value={country} onChange={(event) => setCountry(event.target.value)}>
             {COUNTRIES.map(([code, name]) => (
@@ -397,19 +393,49 @@ export default function BillingPage() {
           <div className="actions">
             <button
               type="button"
-              className={chosen === 'monthly' ? 'chosen' : undefined}
+              className={chosen === 'monthly' ? 'plan-option chosen' : 'plan-option'}
+              aria-pressed={chosen === 'monthly'}
               disabled={busy}
-              onClick={() => buy('monthly')}
+              onClick={() => selectPlan('monthly')}
             >
-              {monthlyPrice ? `Monthly · ${monthlyPrice}` : 'Monthly subscription'}
+              <span className="plan-option-name">
+                {monthlyPrice ? `Monthly · ${monthlyPrice}` : 'Monthly subscription'}
+              </span>
+              {chosen === 'monthly' && (
+                <span className="plan-check" aria-label="Selected">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12.5 4.2 4.2L19 7" />
+                  </svg>
+                </span>
+              )}
             </button>
             <button
               type="button"
-              className={chosen === 'pass' ? 'chosen' : undefined}
+              className={chosen === 'pass' ? 'plan-option chosen' : 'plan-option'}
+              aria-pressed={chosen === 'pass'}
               disabled={busy}
-              onClick={() => buy('pass')}
+              onClick={() => selectPlan('pass')}
             >
-              {passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}
+              <span className="plan-option-name">{passPrice ? `90-day pass · ${passPrice}` : '90-day pass'}</span>
+              {chosen === 'pass' && (
+                <span className="plan-check" aria-label="Selected">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m5 12.5 4.2 4.2L19 7" />
+                  </svg>
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="primary proceed"
+              disabled={busy || !chosen}
+              onClick={() => chosen && buy(chosen)}
+            >
+              {busy
+                ? 'Starting checkout…'
+                : chosenPrice
+                  ? `Proceed to payment · ${chosenPrice}`
+                  : 'Proceed to payment'}
             </button>
           </div>
           <p className={error ? 'status error' : waiting ? 'status working' : 'status'} aria-live="polite">

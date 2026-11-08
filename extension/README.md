@@ -58,7 +58,7 @@ The **Preview** row at the bottom renders idle search, suggestions, no-match, lo
 
 The circular profile icon in the panel header opens the account page. It works signed in or signed out and shows the current plan, today's usage, all three plans side by side, a billing region selector, and a Sign out button. Once Pro is active, a **Pro** pill appears beside the icon and the icon itself switches to the filled dark treatment.
 
-1. **Plans.** Free, Monthly, and the 90-day pass are shown with their features. The **Billing region** selector updates the prices: India shows INR, every other region shows USD ($6.99/month or $14.99 for 90 days). The choice is remembered in `chrome.storage.local` (`jdRegion`). A signed-in free user selects a paid plan and clicks **Upgrade**.
+1. **Plans.** Free, Monthly, and the 90-day pass are shown with their features. The **Billing region** selector updates the prices: India shows INR, every other region shows USD ($6.99/month or $14.99 for 90 days). The choice is remembered in `chrome.storage.local` (`jdRegion`). A signed-in free user selects a paid plan (the selected row gets a green tick) and clicks **Proceed to payment**.
 2. **Checkout.** The billing page opens with the plan and the region already selected. India uses Razorpay (INR); every other country uses Paddle (USD). Pro removes the daily cap and replaces the locked job-list pill with ratings. Once the payment registers, the page shows the current plan with the next billing date for Monthly or the expiry date for the 90-day pass.
 3. **Sign in with Google.** The backend must be running, and Google sign-in must be enabled in Supabase. A free account can look up 5 companies a day from the side panel. The plans stay visible while signed out.
 
