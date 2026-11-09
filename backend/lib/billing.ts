@@ -5,7 +5,17 @@
 
 import { createHmac, timingSafeEqual } from 'crypto';
 import { isUuid } from './auth';
-import { endProAt, grantPro, MONTH_FALLBACK_MS, PASS_DURATION_MS, type Entitlement } from './quota';
+import {
+  clearEntitlement,
+  endProAt,
+  grantPro,
+  isPro,
+  markCancelAtPeriodEnd,
+  MONTH_FALLBACK_MS,
+  PASS_DURATION_MS,
+  readEntitlement,
+  type Entitlement
+} from './quota';
 
 const PADDLE_TOLERANCE_SECONDS = 5 * 60;
 
@@ -58,20 +68,23 @@ export function verifyRazorpaySignature(rawBody: string, header: string | null, 
   return signaturesMatch(digest, header.trim());
 }
 
-function paddleEnv(): { api: string; key: string; monthlyPriceId: string; passPriceId: string } {
+function paddleApi(): { api: string; key: string } {
   const key = process.env.PADDLE_API_KEY || '';
-  const monthlyPriceId = process.env.PADDLE_MONTHLY_PRICE_ID || '';
-  const passPriceId = process.env.PADDLE_PASS_PRICE_ID || '';
-  if (!key || !monthlyPriceId || !passPriceId) {
-    throw new BillingConfigError('Paddle is not configured.');
-  }
+  if (!key) throw new BillingConfigError('Paddle is not configured.');
   const sandbox = (process.env.PADDLE_ENV || 'sandbox') !== 'live';
   return {
     api: sandbox ? 'https://sandbox-api.paddle.com' : 'https://api.paddle.com',
-    key,
-    monthlyPriceId,
-    passPriceId
+    key
   };
+}
+
+function paddleEnv(): { api: string; key: string; monthlyPriceId: string; passPriceId: string } {
+  const monthlyPriceId = process.env.PADDLE_MONTHLY_PRICE_ID || '';
+  const passPriceId = process.env.PADDLE_PASS_PRICE_ID || '';
+  if (!monthlyPriceId || !passPriceId) {
+    throw new BillingConfigError('Paddle is not configured.');
+  }
+  return { ...paddleApi(), monthlyPriceId, passPriceId };
 }
 
 function razorpayEnv(): { keyId: string; keySecret: string; planId: string; passAmount: number } {
@@ -264,6 +277,13 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
 
   if (!userId || !product) return null;
 
+  const subscriptionId =
+    type.startsWith('subscription.') && typeof data.id === 'string'
+      ? data.id
+      : typeof data.subscription_id === 'string'
+        ? data.subscription_id
+        : null;
+
   const status = typeof data.status === 'string' ? data.status : '';
   if (type === 'subscription.updated' && (status === 'canceled' || status === 'cancelled')) {
     const current = asRecord(data.current_billing_period);
@@ -276,7 +296,15 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
     const billing = asRecord(data.billing_period);
     const current = asRecord(data.current_billing_period);
     const periodEnd = periodEndFrom(billing.ends_at || current.ends_at, product, now);
-    return grantPro({ userId, provider: 'paddle', product, periodEnd });
+    const scheduled = asRecord(data.scheduled_change);
+    return grantPro({
+      userId,
+      provider: 'paddle',
+      product,
+      periodEnd,
+      subscriptionId: product === 'monthly' ? subscriptionId : null,
+      cancelAtPeriodEnd: scheduled.action === 'cancel'
+    });
   }
 
   if (type === 'subscription.canceled' || type === 'subscription.cancelled') {
@@ -300,14 +328,29 @@ export async function applyRazorpayEvent(event: unknown, now = Date.now()): Prom
   const product = productFrom(asRecord(source.notes));
   if (!userId || !product) return null;
 
+  const subscriptionId = typeof subscription.id === 'string' ? subscription.id : null;
+
   if (type === 'payment.captured' && product === 'pass') {
-    return grantPro({ userId, provider: 'razorpay', product, periodEnd: now + PASS_DURATION_MS });
+    return grantPro({
+      userId,
+      provider: 'razorpay',
+      product,
+      periodEnd: now + PASS_DURATION_MS,
+      subscriptionId: null
+    });
   }
 
   if (type === 'subscription.activated' || type === 'subscription.charged') {
     const currentEnd = Number(subscription.current_end);
     const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
-    return grantPro({ userId, provider: 'razorpay', product: 'monthly', periodEnd });
+    return grantPro({
+      userId,
+      provider: 'razorpay',
+      product: 'monthly',
+      periodEnd,
+      subscriptionId,
+      cancelAtPeriodEnd: false
+    });
   }
 
   if (type === 'subscription.cancelled' || type === 'subscription.completed') {
@@ -361,7 +404,14 @@ export async function confirmRazorpay(userId: string, input: RazorpayConfirmatio
       if (lastStatus === 'active' || lastStatus === 'authenticated') {
         const currentEnd = Number(subscription.current_end);
         const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
-        return grantPro({ userId, provider: 'razorpay', product: 'monthly', periodEnd });
+        return grantPro({
+          userId,
+          provider: 'razorpay',
+          product: 'monthly',
+          periodEnd,
+          subscriptionId,
+          cancelAtPeriodEnd: false
+        });
       }
       if (lastStatus === 'cancelled' || lastStatus === 'completed' || lastStatus === 'halted') break;
     }
@@ -394,7 +444,13 @@ export async function confirmRazorpay(userId: string, input: RazorpayConfirmatio
   }
 
   const periodEnd = product === 'pass' ? now + PASS_DURATION_MS : now + MONTH_FALLBACK_MS;
-  return grantPro({ userId, provider: 'razorpay', product, periodEnd });
+  return grantPro({
+    userId,
+    provider: 'razorpay',
+    product,
+    periodEnd,
+    subscriptionId: null
+  });
 }
 
 /**
@@ -414,7 +470,14 @@ export async function reconcileRazorpay(userId: string, now = Date.now()): Promi
     const currentEnd = Number(subscription.current_end);
     const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
     if (periodEnd <= now) continue;
-    return grantPro({ userId, provider: 'razorpay', product: 'monthly', periodEnd });
+    return grantPro({
+      userId,
+      provider: 'razorpay',
+      product: 'monthly',
+      periodEnd,
+      subscriptionId: typeof subscription.id === 'string' ? subscription.id : null,
+      cancelAtPeriodEnd: false
+    });
   }
 
   const orders = await razorpayGet<{ items?: unknown[] }>('/orders?count=100', auth);
@@ -427,8 +490,212 @@ export async function reconcileRazorpay(userId: string, now = Date.now()): Promi
     const start = Number.isFinite(created) && created > 0 ? created * 1000 : now;
     const periodEnd = start + PASS_DURATION_MS;
     if (periodEnd <= now) continue;
-    return grantPro({ userId, provider: 'razorpay', product: 'pass', periodEnd });
+    return grantPro({ userId, provider: 'razorpay', product: 'pass', periodEnd, subscriptionId: null });
   }
 
   return null;
+}
+
+/** Read one Paddle subscription and grant Pro if its paid period is still live. */
+async function reconcilePaddleSubscription(
+  userId: string,
+  subscriptionId: string,
+  now: number
+): Promise<Entitlement | null> {
+  const env = paddleApi();
+  const response = await fetch(`${env.api}/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    headers: { Authorization: `Bearer ${env.key}` },
+    cache: 'no-store'
+  });
+  if (!response.ok) return null;
+  const body = (await response.json().catch(() => ({}))) as { data?: Record<string, unknown> };
+  const data = asRecord(body.data);
+  const owner = userIdFrom(asRecord(data.custom_data));
+  if (owner && owner !== userId) return null;
+
+  const status = typeof data.status === 'string' ? data.status : '';
+  if (status !== 'active' && status !== 'trialing') return null;
+
+  const current = asRecord(data.current_billing_period);
+  const ends = typeof current.ends_at === 'string' ? Date.parse(current.ends_at) : NaN;
+  if (!Number.isFinite(ends) || ends <= now) return null;
+
+  const scheduled = asRecord(data.scheduled_change);
+  return grantPro({
+    userId,
+    provider: 'paddle',
+    product: 'monthly',
+    periodEnd: ends,
+    subscriptionId,
+    cancelAtPeriodEnd: scheduled.action === 'cancel'
+  });
+}
+
+/**
+ * Re-check the provider at login/panel open. An expired or missing local record
+ * is restored when the provider still has a paid period, otherwise it is
+ * removed so the account is Free.
+ */
+export async function syncEntitlement(userId: string, now = Date.now()): Promise<Entitlement | null> {
+  const existing = await readEntitlement(userId);
+  if (isPro(existing, now)) return existing;
+
+  // Only remove the local record when the provider that owns it was checked.
+  // A transient network failure must not erase a paid plan. A Paddle record is
+  // verified through Paddle, never through the Razorpay lookup.
+  const ownedByPaddle = existing?.provider === 'paddle';
+  let checked = false;
+  let reconciled: Entitlement | null = null;
+
+  try {
+    reconciled = await reconcileRazorpay(userId, now);
+    checked = !ownedByPaddle;
+  } catch (error) {
+    if (error instanceof BillingConfigError) checked = !ownedByPaddle;
+    else console.error('[Billing sync] Razorpay reconcile failed:', error);
+  }
+  if (reconciled) return reconciled;
+
+  if (ownedByPaddle) {
+    if (!existing?.subscriptionId) {
+      // No provider handle to re-check: the local end date is authoritative.
+      checked = true;
+    } else {
+      try {
+        reconciled = await reconcilePaddleSubscription(userId, existing.subscriptionId, now);
+        checked = true;
+      } catch (error) {
+        if (error instanceof BillingConfigError) checked = true;
+        else console.error('[Billing sync] Paddle reconcile failed:', error);
+      }
+    }
+  }
+  if (reconciled) return reconciled;
+
+  if (existing && checked) await clearEntitlement(userId);
+  return null;
+}
+
+async function findRazorpaySubscription(
+  userId: string,
+  subscriptionId: string | null | undefined,
+  auth: string
+): Promise<Record<string, unknown> | null> {
+  if (subscriptionId) {
+    try {
+      const subscription = await razorpayGet<Record<string, unknown>>(
+        `/subscriptions/${encodeURIComponent(subscriptionId)}`,
+        auth
+      );
+      if (userIdFrom(asRecord(subscription.notes)) === userId) return subscription;
+    } catch (error) {
+      if (!(error instanceof BillingRequestError)) throw error;
+      // A stale id should not block the search by user notes below.
+    }
+  }
+
+  const list = await razorpayGet<{ items?: unknown[] }>('/subscriptions?count=100', auth);
+  for (const raw of Array.isArray(list.items) ? list.items : []) {
+    const subscription = asRecord(raw);
+    if (userIdFrom(asRecord(subscription.notes)) !== userId) continue;
+    const status = typeof subscription.status === 'string' ? subscription.status : '';
+    if (status === 'active' || status === 'authenticated') return subscription;
+  }
+  return null;
+}
+
+async function cancelRazorpaySubscription(
+  userId: string,
+  existing: Entitlement,
+  now: number
+): Promise<string | null> {
+  const keys = razorpayKeys();
+  const auth = razorpayAuth(keys);
+  const subscription = await findRazorpaySubscription(userId, existing.subscriptionId, auth);
+  if (!subscription || typeof subscription.id !== 'string') {
+    throw new BillingRequestError('No active Razorpay subscription was found for this account.');
+  }
+
+  const response = await fetch(
+    `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subscription.id)}/cancel`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ cancel_at_cycle_end: 1 }),
+      cache: 'no-store'
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    current_end?: number;
+    error?: { description?: string };
+  };
+  if (!response.ok) {
+    throw new BillingRequestError(body.error?.description || 'Razorpay could not cancel the subscription.');
+  }
+
+  const currentEnd = Number(body.current_end);
+  if (Number.isFinite(currentEnd) && currentEnd > 0) {
+    await endProAt(userId, currentEnd * 1000);
+  }
+  return subscription.id;
+}
+
+async function cancelPaddleSubscription(userId: string, existing: Entitlement, now: number): Promise<void> {
+  if (!existing.subscriptionId) {
+    throw new BillingRequestError('The Paddle subscription is missing from this account.');
+  }
+  const env = paddleApi();
+  const response = await fetch(
+    `${env.api}/subscriptions/${encodeURIComponent(existing.subscriptionId)}/cancel`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.key}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ effective_from: 'next_billing_period' }),
+      cache: 'no-store'
+    }
+  );
+  const body = (await response.json().catch(() => ({}))) as {
+    data?: Record<string, unknown>;
+    error?: { detail?: string };
+  };
+  if (!response.ok) {
+    throw new BillingRequestError(body.error?.detail || 'Paddle could not cancel the subscription.');
+  }
+
+  const current = asRecord(asRecord(body.data).current_billing_period);
+  const ends = typeof current.ends_at === 'string' ? Date.parse(current.ends_at) : NaN;
+  if (Number.isFinite(ends) && ends > now) {
+    await endProAt(userId, ends);
+  }
+}
+
+/**
+ * Cancel the recurring plan at the end of the current period. The one-time pass
+ * has no renewal, so it cannot be cancelled.
+ */
+export async function cancelSubscription(userId: string, now = Date.now()): Promise<Entitlement> {
+  const existing = await readEntitlement(userId);
+  if (!existing || !isPro(existing, now)) {
+    throw new BillingRequestError('There is no active subscription to cancel.');
+  }
+  if (existing.product !== 'monthly') {
+    throw new BillingRequestError('The 90-day pass does not renew, so there is nothing to cancel.');
+  }
+  if (existing.cancelAtPeriodEnd) return existing;
+
+  let subscriptionId = existing.subscriptionId ?? null;
+  if (existing.provider === 'razorpay') {
+    subscriptionId = await cancelRazorpaySubscription(userId, existing, now);
+  } else {
+    await cancelPaddleSubscription(userId, existing, now);
+  }
+
+  const updated = await markCancelAtPeriodEnd(userId, subscriptionId);
+  return updated || { ...existing, subscriptionId, cancelAtPeriodEnd: true };
 }

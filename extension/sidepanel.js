@@ -1213,7 +1213,9 @@ function refreshView() {
 }
 
 function watchExtension() {
-  JDSession.syncAccount().then((account) => {
+  // Deep sync on open: a lapsed subscription/pass is removed server-side and the
+  // panel drops back to Free before the first lookup.
+  JDSession.syncAccount({ deep: true }).then((account) => {
     const next = planOf(account);
     const changed = next !== plan;
     plan = next;

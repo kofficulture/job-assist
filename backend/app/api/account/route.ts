@@ -20,6 +20,7 @@ export async function GET(req: NextRequest) {
       plan: pro ? 'pro' : 'free',
       product: pro ? entitlement?.product ?? null : null,
       periodEnd: pro ? entitlement?.periodEnd ?? null : null,
+      cancelAtPeriodEnd: pro ? Boolean(entitlement?.cancelAtPeriodEnd) : false,
       quota: {
         used,
         limit: pro ? null : FREE_DAILY_LIMIT

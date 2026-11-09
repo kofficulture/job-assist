@@ -13,8 +13,9 @@ const MAX_NAME_LENGTH = 120;
  * GET /api/company/diligence?name=[companyName]
  *
  * Reviews + layoff classification in one response, served from a 14-day Redis
- * cache when available. Requires a signed-in user. Fresh lookups count toward the
- * daily free quota, then the hourly per-IP limit.
+ * cache when available. Requires a signed-in user. Every lookup of a distinct
+ * company counts toward the 5/day free quota, including cache hits; cache misses
+ * also count toward the hourly per-IP limit.
  */
 export async function GET(req: NextRequest) {
   const rawName = req.nextUrl.searchParams.get('name');

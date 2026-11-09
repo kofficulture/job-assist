@@ -7,7 +7,15 @@
 
 import { normalizeCountryCode, type CompanyHints } from './company-hints';
 import { fetchCompanyLayoffs, type CompanyLayoffsResponse, type LayoffStatus } from './layoffs';
-import { chargeFreshLookup, isPro, QuotaError, RateLimitError, readEntitlement, remainingDaily } from './quota';
+import {
+  consumeDailyCompany,
+  consumeHourlyLookup,
+  isPro,
+  QuotaError,
+  RateLimitError,
+  readEntitlement,
+  remainingDaily
+} from './quota';
 import { isRedisConfigured, redisCommand } from './redis';
 import { fetchCompanyReviews, type ReviewPlatformResult } from './reviews';
 
@@ -71,25 +79,30 @@ export async function fetchCompanyDiligence(
 
   // One lookup is two Serper searches plus a Google News fetch, so the result is
   // cached for 14 days under the lower-cased company name ("Nielsen" and "nielsen"
-  // share an entry). Only cache misses spend the upstream budget:
+  // share an entry).
   //
-  //   Cache hit    returned as-is with cached: true. Does not count toward either limit.
-  //   Cache miss   free accounts spend one of 5 distinct companies for the UTC day.
-  //                A company already counted today is free. Pro skips that counter.
-  //                The daily counter fails closed when Redis is down.
-  //                Then the miss counts toward 30 fresh lookups per IP per hour
-  //                (DILIGENCE_FRESH_LIMIT / DILIGENCE_FRESH_WINDOW_SECONDS).
-  //                That hourly brake fails open.
+  //   Free account  every search spends one of 5 distinct companies for the UTC
+  //                 day, including a cache hit. A company already counted today is
+  //                 free. Pro skips that counter. The daily counter fails closed
+  //                 when Redis is down.
+  //   Cache hit     returned as-is with cached: true. No upstream call and no
+  //                 hourly slot.
+  //   Cache miss    also counts toward 30 fresh lookups per IP per hour
+  //                 (DILIGENCE_FRESH_LIMIT / DILIGENCE_FRESH_WINDOW_SECONDS).
+  //                 That hourly brake fails open.
   //
   // A payload is stored only when both upstreams succeeded. A Google News failure
   // (layoffs.news.error) is returned but not cached, so a blip can't freeze a
   // dataset-only layoff status for 14 days. Serper failures throw and aren't cached.
+  const entitlement = await readEntitlement(userId);
+  if (!isPro(entitlement)) await consumeDailyCompany(userId, companyName);
+
   const cached = await readCache(key);
   if (cached) {
     return { ...cached, company: companyName, cached: true };
   }
 
-  await chargeFreshLookup(userId, companyName, ip);
+  await consumeHourlyLookup(ip);
 
   const [reviews, layoffs] = await Promise.all([
     fetchCompanyReviews(companyName, hints),

@@ -154,9 +154,23 @@ function formatDate(timestamp) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function daysUntil(timestamp) {
+  const ms = Number(timestamp);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return Math.max(0, Math.ceil((ms - Date.now()) / 86400000));
+}
+
 function proNote() {
   const until = formatDate(account?.periodEnd);
   const product = account?.product === 'pass' ? '90-day pass' : 'Monthly plan';
+  if (account?.cancelAtPeriodEnd) {
+    const days = daysUntil(account?.periodEnd);
+    const countdown =
+      days === null ? '' : days <= 0 ? ' (ends today)' : ` (in ${days} day${days === 1 ? '' : 's'})`;
+    return until
+      ? `${product} ends ${until}${countdown}. It will not renew.`
+      : `${product} is cancelled and will not renew.`;
+  }
   return until ? `${product} active until ${until}.` : `${product} is active.`;
 }
 
@@ -187,6 +201,26 @@ function renderUsage() {
   fill.classList.toggle('full', used >= limit);
   note.textContent =
     used >= limit ? 'Daily limit reached. It resets at midnight UTC.' : 'Free checks reset at midnight UTC.';
+}
+
+function renderSubscriptionActions() {
+  const actions = el('subscription-actions');
+  const cancel = el('cancel');
+  const note = el('cancel-note');
+  if (!actions || !cancel || !note) return;
+
+  const monthly = isPro() && account?.product !== 'pass' && !account?.cancelAtPeriodEnd;
+  actions.hidden = !monthly;
+  if (!monthly) {
+    note.textContent = '';
+    return;
+  }
+
+  cancel.hidden = false;
+  cancel.disabled = false;
+  cancel.textContent = 'Cancel subscription';
+  note.className = 'note';
+  note.textContent = '';
 }
 
 function planCard(plan, current, selectable) {
@@ -326,6 +360,7 @@ async function render() {
 
   el('usage').hidden = !signedIn;
   if (signedIn) renderUsage();
+  renderSubscriptionActions();
   el('signin-card').hidden = signedIn;
   el('secondary').hidden = !signedIn;
   el('foot').hidden = !signedIn;
@@ -370,6 +405,37 @@ el('primary').addEventListener('click', () => {
   });
 });
 
+el('cancel').addEventListener('click', async () => {
+  const button = el('cancel');
+  const note = el('cancel-note');
+  if (!isPro() || account?.product === 'pass' || account?.cancelAtPeriodEnd) return;
+
+  const until = formatDate(account?.periodEnd);
+  const confirmed = window.confirm(
+    `Cancel your Monthly subscription?\n\nPro stays active until ${until || 'the end of the current billing period'}, then the account returns to Free.`
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = 'Canceling…';
+  note.className = 'note';
+  note.textContent = '';
+  try {
+    const res = await JDSession.authorizedFetch(`${JDSession.API_BASE}/api/billing/cancel`, {
+      method: 'POST'
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || 'Could not cancel the subscription.');
+    await JDSession.syncAccount({ deep: true });
+    await render();
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = 'Cancel subscription';
+    note.className = 'note error';
+    note.textContent = error instanceof Error ? error.message : 'Could not cancel the subscription.';
+  }
+});
+
 el('secondary').addEventListener('click', async () => {
   el('secondary').disabled = true;
   await JDSession.clear();
@@ -384,4 +450,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 installRegions();
 render();
-JDSession.syncAccount().finally(render);
+JDSession.syncAccount({ deep: true }).finally(render);

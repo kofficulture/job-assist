@@ -23,7 +23,7 @@
       jdSession: { accessToken, refreshToken, expiresAt }
     });
     try {
-      await this.syncAccount();
+      await this.syncAccount({ deep: true });
     } catch {
       // The session is stored. A failed account refresh can be retried.
     }
@@ -71,16 +71,31 @@
     return this.refresh(session);
   },
 
-  async syncAccount() {
+  /**
+   * Refresh the stored plan. `deep: true` re-checks the provider and clears an
+   * expired subscription/pass, so it runs on login and when the panel opens.
+   */
+  async syncAccount(options) {
     const token = await this.accessToken();
     if (!token) {
       await chrome.storage.local.set({ jdAccount: { plan: 'free' } });
       return null;
     }
     try {
-      const res = await fetch(JD_API_BASE + '/api/account', {
-        headers: { Authorization: 'Bearer ' + token }
-      });
+      let res = options && options.deep
+        ? await fetch(JD_API_BASE + '/api/billing/sync', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token }
+          })
+        : await fetch(JD_API_BASE + '/api/account', {
+            headers: { Authorization: 'Bearer ' + token }
+          });
+      if (options && options.deep && res.status >= 500) {
+        // Sync is best-effort. A normal account read still refreshes the plan.
+        res = await fetch(JD_API_BASE + '/api/account', {
+          headers: { Authorization: 'Bearer ' + token }
+        });
+      }
       if (res.status === 401) {
         await this.clear();
         return null;
@@ -91,6 +106,7 @@
         plan: data.plan === 'pro' ? 'pro' : 'free',
         product: data.product || null,
         periodEnd: data.periodEnd || null,
+        cancelAtPeriodEnd: Boolean(data.cancelAtPeriodEnd),
         email: data.email || '',
         quotaUsed: data.quota?.used ?? 0,
         quotaLimit: data.quota?.limit ?? null

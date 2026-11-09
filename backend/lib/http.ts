@@ -17,7 +17,7 @@ export function accountErrorResponse(error: unknown): NextResponse | null {
   if (error instanceof QuotaError) {
     return NextResponse.json(
       {
-        error: 'Daily company limit reached. Cached companies are not limited.',
+        error: 'Daily company limit reached. Companies already checked today stay free. It resets at midnight UTC.',
         code: 'daily_quota',
         limit: error.limit,
         retryAfterSeconds: error.retryAfterSeconds

@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       plan: 'pro',
       product: entitlement.product,
-      periodEnd: entitlement.periodEnd
+      periodEnd: entitlement.periodEnd,
+      cancelAtPeriodEnd: Boolean(entitlement.cancelAtPeriodEnd)
     });
   } catch (error: unknown) {
     const handled = accountErrorResponse(error);

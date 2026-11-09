@@ -54,6 +54,10 @@ export interface Entitlement {
   product: 'monthly' | 'pass';
   periodEnd: number;
   updatedAt: number;
+  /** Provider subscription id, for cancelling a recurring plan. */
+  subscriptionId?: string | null;
+  /** True when the subscription is cancelled but Pro lasts until periodEnd. */
+  cancelAtPeriodEnd?: boolean;
 }
 
 function freshLimit(): number {
@@ -213,15 +217,31 @@ export async function grantPro(input: {
   provider: Entitlement['provider'];
   product: Entitlement['product'];
   periodEnd: number;
+  subscriptionId?: string | null;
+  cancelAtPeriodEnd?: boolean;
 }): Promise<Entitlement> {
   const existing = await readEntitlement(input.userId);
   const periodEnd = Math.max(input.periodEnd, existing?.periodEnd || 0);
+  const samePlan = existing?.provider === input.provider && existing?.product === input.product;
+  const subscriptionId =
+    input.subscriptionId !== undefined
+      ? input.subscriptionId
+      : samePlan
+        ? existing?.subscriptionId ?? null
+        : null;
   const entitlement: Entitlement = {
     plan: 'pro',
     provider: input.provider,
     product: input.product,
     periodEnd,
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    subscriptionId: subscriptionId || null,
+    cancelAtPeriodEnd:
+      input.cancelAtPeriodEnd !== undefined
+        ? input.cancelAtPeriodEnd
+        : samePlan
+          ? Boolean(existing?.cancelAtPeriodEnd)
+          : false
   };
   await writeEntitlement(input.userId, entitlement);
   return entitlement;
@@ -234,13 +254,43 @@ export async function endProAt(userId: string, periodEnd: number): Promise<void>
   await writeEntitlement(userId, {
     ...existing,
     periodEnd,
+    cancelAtPeriodEnd: true,
     updatedAt: Date.now()
   });
 }
 
+/** Mark a recurring plan as cancelled without shortening the current period. */
+export async function markCancelAtPeriodEnd(
+  userId: string,
+  subscriptionId?: string | null
+): Promise<Entitlement | null> {
+  const existing = await readEntitlement(userId);
+  if (!existing) return null;
+  const updated: Entitlement = {
+    ...existing,
+    subscriptionId: subscriptionId || existing.subscriptionId || null,
+    cancelAtPeriodEnd: true,
+    updatedAt: Date.now()
+  };
+  await writeEntitlement(userId, updated);
+  return updated;
+}
+
+/** Remove the paid record so the next account read is Free. */
+export async function clearEntitlement(userId: string): Promise<void> {
+  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+  try {
+    await redisCommand(['DEL', entitlementKey(userId)]);
+  } catch (error) {
+    console.error('[Quota] Entitlement clear failed:', error);
+    throw new QuotaUnavailableError();
+  }
+}
+
 /**
- * Cache misses spend a daily slot (unless the user is Pro) and then the hourly
- * IP slot. Call this only after a cache miss, before any Serper or news request.
+ * Spend a daily slot (unless the user is Pro) and then the hourly IP slot.
+ * The combined diligence lookup charges these separately so cached hits still
+ * count toward the daily free limit without spending an hourly slot.
  */
 export async function chargeFreshLookup(userId: string, companyName: string, ip: string): Promise<void> {
   const entitlement = await readEntitlement(userId);

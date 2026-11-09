@@ -54,24 +54,32 @@ interface AccountInfo {
   plan?: string;
   product?: string | null;
   periodEnd?: number | null;
+  cancelAtPeriodEnd?: boolean;
 }
 
 interface PlanInfo {
   product: 'monthly' | 'pass' | null;
   periodEnd: number | null;
+  cancelAtPeriodEnd: boolean;
 }
 
 function planInfoOf(account: AccountInfo): PlanInfo {
   return {
     product: account.product === 'pass' ? 'pass' : account.product === 'monthly' ? 'monthly' : null,
     periodEnd:
-      typeof account.periodEnd === 'number' && Number.isFinite(account.periodEnd) ? account.periodEnd : null
+      typeof account.periodEnd === 'number' && Number.isFinite(account.periodEnd) ? account.periodEnd : null,
+    cancelAtPeriodEnd: account.cancelAtPeriodEnd === true
   };
 }
 
 function formatDate(ms: number | null): string | null {
   if (ms === null) return null;
   return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(ms));
+}
+
+function daysUntil(ms: number | null): number | null {
+  if (ms === null) return null;
+  return Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000));
 }
 
 function money(minor: number | null, currency: string): string | null {
@@ -111,9 +119,10 @@ export default function BillingPage() {
   const [busy, setBusy] = useState(false);
   const [pro, setPro] = useState(false);
   const [justPaid, setJustPaid] = useState(false);
-  const [planInfo, setPlanInfo] = useState<PlanInfo>({ product: null, periodEnd: null });
+  const [planInfo, setPlanInfo] = useState<PlanInfo>({ product: null, periodEnd: null, cancelAtPeriodEnd: false });
   const [waiting, setWaiting] = useState(false);
   const [pending, setPending] = useState(false);
+  const [canceling, setCanceling] = useState(false);
   const pollStop = useRef(false);
   const pollToken = useRef<string | null>(null);
   const rechecking = useRef(false);
@@ -207,6 +216,55 @@ export default function BillingPage() {
       // The plan is active on the server. The extension syncs again when it opens.
     }
   }, []);
+
+  async function cancelPlan() {
+    if (canceling) return;
+    const until = formatDate(planInfo.periodEnd);
+    const confirmed = window.confirm(
+      `Cancel your Monthly subscription?\n\nPro stays active until ${until || 'the end of the current billing period'}, then the account returns to Free.`
+    );
+    if (!confirmed) return;
+
+    const token = await accessToken();
+    if (!token) {
+      setError(true);
+      setStatus('Sign in from the extension first, then try again.');
+      return;
+    }
+
+    setCanceling(true);
+    setError(false);
+    setStatus('');
+    try {
+      const res = await fetch('/api/billing/cancel', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const body = (await res.json().catch(() => ({}))) as AccountInfo & { error?: string };
+      if (!res.ok) {
+        setError(true);
+        setStatus(body.error || 'Could not cancel the subscription.');
+        return;
+      }
+      setPlanInfo(planInfoOf(body));
+      setJustPaid(false);
+      setStatus(
+        `Subscription canceled. Pro stays active until ${formatDate(
+          typeof body.periodEnd === 'number' ? body.periodEnd : planInfo.periodEnd
+        ) || 'the end of the billing period'}.`
+      );
+      try {
+        await messageExtension({ type: 'JD_REFRESH' });
+      } catch {
+        // The account page will re-check on its next sync.
+      }
+    } catch {
+      setError(true);
+      setStatus('Could not cancel the subscription.');
+    } finally {
+      setCanceling(false);
+    }
+  }
 
   const checkPro = useCallback(
     async (token: string): Promise<boolean> => {
@@ -429,7 +487,20 @@ export default function BillingPage() {
   const activeProduct = planInfo.product || chosen;
   const activePlanName = activeProduct === 'pass' ? '90-day pass' : activeProduct === 'monthly' ? 'Monthly plan' : 'Pro plan';
   const activeEndsAt = formatDate(planInfo.periodEnd);
-  const activeDateLabel = activeProduct === 'pass' ? 'Expires' : 'Next billing';
+  const activeDateLabel = planInfo.cancelAtPeriodEnd
+    ? 'Access ends'
+    : activeProduct === 'pass'
+      ? 'Expires'
+      : 'Next billing';
+  const canCancel = activeProduct === 'monthly' && !planInfo.cancelAtPeriodEnd;
+  const endsInDays = daysUntil(planInfo.periodEnd);
+  const accessRemaining = !activeEndsAt
+    ? 'until the end of the period'
+    : endsInDays === null
+      ? `until ${activeEndsAt}`
+      : endsInDays <= 0
+        ? `until the end of today (${activeEndsAt})`
+        : `for ${endsInDays} more day${endsInDays === 1 ? '' : 's'}, until ${activeEndsAt}`;
 
   return (
     <>
@@ -457,6 +528,22 @@ export default function BillingPage() {
                 </span>
               )}
             </div>
+            {activeProduct === 'monthly' && (
+              <div className="pro-cancel">
+                {canCancel ? (
+                  <button type="button" className="cancel-plan" disabled={canceling} onClick={cancelPlan}>
+                    {canceling ? 'Canceling…' : 'Cancel subscription'}
+                  </button>
+                ) : (
+                  <p className="pro-cancel-note">
+                    Cancelled — it will not renew. Pro stays active {accessRemaining}.
+                  </p>
+                )}
+              </div>
+            )}
+            <p className={error ? 'status error pro-status' : 'status pro-status'} aria-live="polite">
+              {status}
+            </p>
           </div>
         </div>
       ) : (

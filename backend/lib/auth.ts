@@ -51,8 +51,11 @@ export async function requireUser(authorization: string | null): Promise<AuthUse
 
   if (!response.ok) throw new AuthError();
 
-  const body = (await response.json()) as { id?: string; email?: string };
-  if (!body.id || !isUuid(body.id)) throw new AuthError();
+  const body = (await response.json()) as { id?: string; email?: string; is_anonymous?: boolean };
+  // Anonymous Supabase users are real users with a UUID. They are not allowed
+  // here: each one would get its own free daily quota. Reject them even if the
+  // project-level anonymous sign-in toggle is ever turned on by mistake.
+  if (!body.id || !isUuid(body.id) || body.is_anonymous === true) throw new AuthError();
   return { id: body.id, email: body.email || '' };
 }
 

@@ -38,7 +38,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => 
   }
 
   if (message.type === 'JD_REFRESH') {
-    JDSession.syncAccount().then((account) => sendResponse({ account }));
+    JDSession.syncAccount({ deep: true }).then((account) => sendResponse({ account }));
     return true;
   }
 });
