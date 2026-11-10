@@ -99,3 +99,47 @@ export function dbRpc<T>(fn: string, args: Record<string, unknown>): Promise<T> 
     body: JSON.stringify(args)
   });
 }
+
+export interface InsertOptions {
+  /** Column list for an upsert, e.g. `company_key` or `a,b`. */
+  onConflict?: string;
+  /** Keep the existing row instead of updating it on conflict. */
+  ignoreDuplicates?: boolean;
+  /** Return the written rows. Defaults to true. */
+  returnRows?: boolean;
+}
+
+/** `POST /rest/v1/<table>`, with optional upsert behaviour. */
+export function dbInsert<T>(
+  table: string,
+  rows: Record<string, unknown> | Record<string, unknown>[],
+  options: InsertOptions = {}
+): Promise<T[]> {
+  const params = new URLSearchParams();
+  if (options.onConflict) params.set('on_conflict', options.onConflict);
+
+  const prefer: string[] = [];
+  if (options.returnRows !== false) prefer.push('return=representation');
+  if (options.onConflict) {
+    prefer.push(options.ignoreDuplicates ? 'resolution=ignore-duplicates' : 'resolution=merge-duplicates');
+  }
+
+  return request<T[]>(`/${table}${params.size ? `?${params.toString()}` : ''}`, {
+    method: 'POST',
+    body: JSON.stringify(Array.isArray(rows) ? rows : [rows]),
+    headers: prefer.length ? { Prefer: prefer.join(',') } : {}
+  });
+}
+
+/** `PATCH /rest/v1/<table>?<filter>`. Returns the updated rows. */
+export function dbUpdate<T>(
+  table: string,
+  filter: string,
+  values: Record<string, unknown>
+): Promise<T[]> {
+  return request<T[]>(`/${table}?${filter}`, {
+    method: 'PATCH',
+    body: JSON.stringify(values),
+    headers: { Prefer: 'return=representation' }
+  });
+}

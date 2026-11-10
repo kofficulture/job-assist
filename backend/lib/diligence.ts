@@ -6,6 +6,7 @@
  */
 
 import { normalizeCountryCode, type CompanyHints } from './company-hints';
+import type { Plan, ServedFrom } from './events';
 import { fetchCompanyLayoffs, type CompanyLayoffsResponse, type LayoffStatus } from './layoffs';
 import {
   consumeDailyCompany,
@@ -18,6 +19,7 @@ import {
 } from './quota';
 import { isRedisConfigured, redisCommand } from './redis';
 import { fetchCompanyReviews, type ReviewPlatformResult } from './reviews';
+import { readSnapshot, recordSnapshot, type SnapshotRef } from './snapshots';
 
 export const CACHE_TTL_SECONDS = 14 * 24 * 60 * 60;
 export { RateLimitError };
@@ -35,6 +37,19 @@ export interface DiligencePayload {
 
 export interface DiligenceResponse extends DiligencePayload {
   cached: boolean;
+  /** Which layer served this result. */
+  servedFrom: ServedFrom;
+  snapshotId: string | null;
+  companyId: string | null;
+  plan: Plan;
+  /** Distinct companies used today after this lookup. Null for Pro. */
+  quotaUsed: number | null;
+}
+
+/** Cache envelope. The extra keys are volatile and excluded from the hash. */
+interface CachedDiligence extends DiligencePayload {
+  snapshotId?: string | null;
+  companyId?: string | null;
 }
 
 export function cacheKey(companyName: string, hints?: CompanyHints): string {
@@ -48,19 +63,19 @@ export function cacheKey(companyName: string, hints?: CompanyHints): string {
     : `diligence:v2:${name}`;
 }
 
-async function readCache(key: string): Promise<DiligencePayload | null> {
+async function readCache(key: string): Promise<CachedDiligence | null> {
   if (!isRedisConfigured()) return null;
   try {
     const raw = await redisCommand(['GET', key]);
     if (typeof raw !== 'string' || !raw) return null;
-    return JSON.parse(raw) as DiligencePayload;
+    return JSON.parse(raw) as CachedDiligence;
   } catch (error) {
     console.error('[Diligence] Cache read failed, fetching fresh:', error);
     return null;
   }
 }
 
-async function writeCache(key: string, payload: DiligencePayload): Promise<void> {
+async function writeCache(key: string, payload: CachedDiligence): Promise<void> {
   if (!isRedisConfigured()) return;
   try {
     await redisCommand(['SET', key, JSON.stringify(payload), 'EX', CACHE_TTL_SECONDS]);
@@ -84,7 +99,7 @@ export async function fetchCompanyDiligence(
   //   Free account  every search spends one of 5 distinct companies for the UTC
   //                 day, including a cache hit. A company already counted today is
   //                 free. Pro skips that counter. The daily counter fails closed
-  //                 when Redis is down.
+  //                 when Postgres is down.
   //   Cache hit     returned as-is with cached: true. No upstream call and no
   //                 hourly slot.
   //   Cache miss    also counts toward 30 fresh lookups per IP per hour
@@ -95,11 +110,46 @@ export async function fetchCompanyDiligence(
   // (layoffs.news.error) is returned but not cached, so a blip can't freeze a
   // dataset-only layoff status for 14 days. Serper failures throw and aren't cached.
   const entitlement = await readEntitlement(userId);
-  if (!isPro(entitlement)) await consumeDailyCompany(userId, companyName);
+  const pro = isPro(entitlement);
+  const plan: Plan = pro ? 'pro' : 'free';
+  // A repeat company on the same UTC day is free, so the returned count is the
+  // quota usage after this lookup rather than an increment.
+  const quotaUsed = pro ? null : await consumeDailyCompany(userId, companyName);
 
   const cached = await readCache(key);
   if (cached) {
-    return { ...cached, company: companyName, cached: true };
+    return {
+      ...cached,
+      company: companyName,
+      cached: true,
+      servedFrom: 'redis',
+      snapshotId: cached.snapshotId ?? null,
+      companyId: cached.companyId ?? null,
+      plan,
+      quotaUsed
+    };
+  }
+
+  // L2: a snapshot verified within the last 14 days answers the miss without
+  // touching Serper, then repopulates Redis so the next hit is L1.
+  const stored = await readSnapshot(companyName, hints);
+  if (stored) {
+    const envelope: CachedDiligence = {
+      ...stored.payload,
+      company: companyName,
+      snapshotId: stored.snapshotId,
+      companyId: stored.companyId
+    };
+    await writeCache(key, envelope);
+    return {
+      ...envelope,
+      cached: true,
+      servedFrom: 'postgres_snapshot',
+      snapshotId: stored.snapshotId,
+      companyId: stored.companyId,
+      plan,
+      quotaUsed
+    };
   }
 
   await consumeHourlyLookup(ip);
@@ -125,11 +175,27 @@ export async function fetchCompanyDiligence(
     timestamp: Date.now()
   };
 
+  // A Google News failure is returned but never persisted, so a blip cannot
+  // freeze a dataset-only layoff status for 14 days in either cache layer.
+  let snapshot: SnapshotRef | null = null;
   if (!layoffs.news.error) {
-    await writeCache(key, payload);
+    snapshot = await recordSnapshot(companyName, payload, hints);
+    await writeCache(key, {
+      ...payload,
+      snapshotId: snapshot?.snapshotId ?? null,
+      companyId: snapshot?.companyId ?? null
+    });
   }
 
-  return { ...payload, cached: false };
+  return {
+    ...payload,
+    cached: false,
+    servedFrom: 'fresh',
+    snapshotId: snapshot?.snapshotId ?? null,
+    companyId: snapshot?.companyId ?? null,
+    plan,
+    quotaUsed
+  };
 }
 
 export interface CompanyBadge {

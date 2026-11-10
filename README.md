@@ -272,18 +272,26 @@ Before Google sign-in works, enable the Google provider in Supabase and add `htt
 
 ## Storage: Supabase (system of record) and Redis (cache)
 
-Plan state and the daily quota are stored in Postgres. Redis is only a cache:
+Plan state, the daily quota, result snapshots, and usage events are stored in
+Postgres. Redis is only a cache:
 
 | Data | Postgres | Redis |
 |---|---|---|
 | Current plan, provider ids, period end, cancel flag | `user_subscriptions` (1 row per user) | `entitlement:v1:<user>`, 5 min |
 | 5 companies/day ledger | `user_daily_quota` (1 row per user per UTC day) | none |
 | Hourly fresh-lookup brake | none | `rl:diligence:v1:<ip>:<window>`, window length |
-| Company diligence payload | none yet | `diligence:v2:*` / `diligence:v3:*`, 14 days |
+| Company diligence payload | `company_snapshots` (append-only, 14-day L2) | `diligence:v2:*` / `diligence:v3:*`, 14 days |
+| Completed company lookups | `search_events` | none |
+| Job listing views | `job_views` | none |
+| Billing/account audit | `account_events` | none |
 
 The entitlement cache is deleted on every write (`grant_pro`, `end_pro_at`, `mark_cancel_at_period_end`, `clear_entitlement`). A Redis outage therefore changes nothing: reads fall through to Postgres, and the hourly brake fails open. A Postgres outage fails the daily quota closed with `503`.
 
-**One-time setup.** Run `backend/supabase/migrations/0001_entitlements_and_quota.sql` in the Supabase SQL Editor (see `backend/supabase/README.md`). It creates both tables, enables RLS with no policies, and adds five functions: `grant_pro`, `end_pro_at`, `mark_cancel_at_period_end`, `clear_entitlement`, and `charge_company`. All are executable only by `service_role`.
+**Lookup path.** A company lookup reads Redis first. On a Redis miss it reads the newest snapshot verified within 14 days, serves it, and repopulates Redis (`servedFrom: "postgres_snapshot"`). Only then does it call Serper and Google News (`servedFrom: "fresh"`). Every served payload is hashed (volatile keys excluded) and written to `company_snapshots`; identical content reuses the row and only moves `last_verified_at`. A Google News failure is returned but neither cached nor snapshotted.
+
+**Events.** `GET /api/company/diligence` writes one `search_events` row after a completed lookup, including cache hits, with `entry_point` (`manual_search`, `job_context`, `recent_company`), `served_from`, `plan`, `quota_used`, `latency_ms`, and the snapshot id. Typeahead suggestions never call this route. `POST /api/events/job-views` records portal-agnostic job views (`view_kind` impression/detail/apply_click, `surface` feed/side_panel/job_page) and ignores duplicate `client_event_id` values. Billing changes write `account_events` with ids derived from provider event ids where available, so a replayed webhook is a no-op.
+
+**One-time setup.** Run `backend/supabase/migrations/0001_entitlements_and_quota.sql`, then `0002_events_and_snapshots.sql`, in the Supabase SQL Editor (see `backend/supabase/README.md`). 0001 creates the plan and quota tables and five functions: `grant_pro`, `end_pro_at`, `mark_cancel_at_period_end`, `clear_entitlement`, and `charge_company`. 0002 adds `companies`, `company_snapshots`, `company_rating_snapshots`, `job_portals`, `rating_sources`, `job_views`, `search_events`, and `account_events`. All are executable only by `service_role`.
 
 **Backfill.** After the migration, copy existing Redis plans into Postgres and delete the old cache keys:
 

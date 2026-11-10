@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { BillingConfigError, BillingRequestError, startCheckout } from '@/lib/billing';
+import { logAccountEvent } from '@/lib/events';
 import { accountErrorResponse } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,20 @@ export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req.headers.get('authorization'));
     const checkout = await startCheckout(user.id, country, product);
+    await logAccountEvent({
+      userId: user.id,
+      eventType: 'checkout_started',
+      eventId: `checkout:${checkout.provider}:${checkout.subscriptionId || checkout.orderId || `${user.id}:${Date.now()}`}`,
+      provider: checkout.provider,
+      product,
+      subscriptionId: checkout.subscriptionId ?? checkout.orderId ?? null,
+      properties: {
+        country: country.toUpperCase(),
+        orderId: checkout.orderId ?? null,
+        amount: checkout.amount ?? null,
+        currency: checkout.currency ?? null
+      }
+    });
     return NextResponse.json(checkout);
   } catch (error: unknown) {
     const handled = accountErrorResponse(error);

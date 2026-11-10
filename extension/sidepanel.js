@@ -271,7 +271,7 @@ function recentRow(item) {
   const identity = el('div', 'recent-identity');
   const name = el('button', 'recent-name', item.name);
   name.type = 'button';
-  name.addEventListener('click', () => loadCompany(item.name, true, companyFromRecent(item)));
+  name.addEventListener('click', () => loadCompany(item.name, true, companyFromRecent(item), { entryPoint: 'recent_company' }));
   identity.appendChild(name);
   const tag = LAYOFF_TAG[item.layoff];
   if (tag) identity.appendChild(el('span', `recent-tag ${tag.tone}`, tag.label));
@@ -554,7 +554,7 @@ function chooseSuggestion(result) {
   searchQuery = result.label;
   searchResults = [];
   searchActive = 0;
-  loadCompany(result.label, true, selectedCompany);
+  loadCompany(result.label, true, selectedCompany, { entryPoint: 'manual_search', q: searchQuery });
 }
 
 function chooseRawQuery(value) {
@@ -569,7 +569,7 @@ function chooseRawQuery(value) {
   searchQuery = query;
   searchResults = [];
   searchActive = 0;
-  loadCompany(query, true, selectedCompany);
+  loadCompany(query, true, selectedCompany, { entryPoint: 'manual_search', q: query });
 }
 
 function suggestionRow(result, index) {
@@ -1009,7 +1009,7 @@ function renderCompany(state) {
     retry.type = 'button';
     retry.addEventListener('click', () => {
       if (state.upgrade) JDSession.openBilling();
-      else loadCompany(state.companyName, true, state.company);
+      else loadCompany(state.companyName, true, state.company, lastLookupMeta);
     });
     error.appendChild(retry);
     screen.appendChild(error);
@@ -1115,7 +1115,7 @@ function installAccountButton() {
   button.addEventListener('click', openAccountPage);
 }
 
-async function loadCompany(companyName, force, company) {
+async function loadCompany(companyName, force, company, meta) {
   const displayName = String(companyName || '').replace(/\s+/g, ' ').trim();
   if (!displayName) return;
 
@@ -1129,6 +1129,7 @@ async function loadCompany(companyName, force, company) {
   searchResults = [];
   searchBusy = false;
   searchFailed = false;
+  lastLookupMeta = meta && typeof meta === 'object' ? meta : {};
   const seq = ++requestSeq;
 
   render({ phase: 'loading', companyName: displayName, company: selectedCompany });
@@ -1138,6 +1139,11 @@ async function loadCompany(companyName, force, company) {
   if (selectedCompany.country) params.set('country', selectedCompany.country);
   if (selectedCompany.countryCode) params.set('countryCode', selectedCompany.countryCode);
   if (selectedCompany.domain) params.set('domain', selectedCompany.domain);
+  // Telemetry only: which surface started the lookup and, for a job, which
+  // job_views row it came from. The backend logs the completed search.
+  if (lastLookupMeta.entryPoint) params.set('entryPoint', lastLookupMeta.entryPoint);
+  if (lastLookupMeta.q) params.set('q', String(lastLookupMeta.q).slice(0, 200));
+  if (lastLookupMeta.jobViewId) params.set('jobViewId', lastLookupMeta.jobViewId);
 
   // The diligence endpoint returns reviews and layoffs together, from a 14-day
   // cache when one exists. This panel shows the company, the two ratings, the
@@ -1199,12 +1205,80 @@ async function loadCompany(companyName, force, company) {
   }
 }
 
-function onActiveJob(job) {
+// ---------------------------------------------------------------------------
+// Job view telemetry
+// ---------------------------------------------------------------------------
+
+const PANEL_SESSION_ID =
+  typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+const jobViewCache = new Map();
+let lastLookupMeta = {};
+
+function jobViewKey(job) {
+  return `${job.jobId || 'unknown'}::${String(job.companyName || '').toLowerCase()}`;
+}
+
+/**
+ * Record one detail view of the job shown in the panel and return its
+ * job_views id, so the company lookup can link back to it. Best-effort: a
+ * logging failure must never block the lookup.
+ */
+function ensureJobView(job) {
+  const key = jobViewKey(job);
+  const cached = jobViewCache.get(key);
+  if (cached) return cached;
+
+  const task = (async () => {
+    try {
+      const res = await JDSession.authorizedFetch(`${API_BASE}/api/events/job-views`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          views: [
+            {
+              clientEventId:
+                typeof crypto !== 'undefined' && crypto.randomUUID
+                  ? crypto.randomUUID()
+                  : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+              portal: 'linkedin',
+              portalJobId: job.jobId && job.jobId !== 'N/A' ? job.jobId : null,
+              company: job.companyName,
+              jobTitle: job.jobTitle || null,
+              location: job.location || null,
+              viewKind: 'detail',
+              surface: 'side_panel',
+              sessionId: PANEL_SESSION_ID,
+              occurredAt: Date.now(),
+              metadata: job.updatedAt ? { detectedAt: job.updatedAt } : undefined
+            }
+          ]
+        }),
+        // Telemetry must not delay the lookup if the backend is slow.
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      return data?.stored?.[0]?.id || null;
+    } catch {
+      return null;
+    }
+  })();
+
+  jobViewCache.set(key, task);
+  if (jobViewCache.size > 100) {
+    const oldest = jobViewCache.keys().next().value;
+    if (oldest) jobViewCache.delete(oldest);
+  }
+  return task;
+}
+
+async function onActiveJob(job) {
   if (!job?.companyName) return;
   const active = document.activeElement;
   if (active && active.classList && active.classList.contains('search-input')) return;
   if (phase === 'suggest' || phase === 'nomatch' || phase === 'searchError') return;
-  loadCompany(job.companyName, false, { label: job.companyName });
+  const jobViewId = await ensureJobView(job);
+  loadCompany(job.companyName, false, { label: job.companyName }, { entryPoint: 'job_context', jobViewId });
 }
 
 function refreshView() {
@@ -1253,7 +1327,14 @@ function watchExtension() {
       if (phase === 'signedOut') render({ phase: 'idle' });
       chrome.storage.local.get('activeJob', (data) => {
         if (data.activeJob?.companyName) {
-          loadCompany(data.activeJob.companyName, true, { label: data.activeJob.companyName });
+          ensureJobView(data.activeJob).then((jobViewId) => {
+            loadCompany(
+              data.activeJob.companyName,
+              true,
+              { label: data.activeJob.companyName },
+              { entryPoint: 'job_context', jobViewId }
+            );
+          });
         }
       });
     }

@@ -1,20 +1,21 @@
 # Supabase storage
 
-Postgres is the system of record for plan state and the daily quota. Redis only
-caches the plan row. See the **Storage** section in the root `README.md` for the
-runtime behaviour.
+Postgres is the system of record for plan state, the daily quota, result
+snapshots, and usage events. Redis only caches the plan row and recent results.
+See the **Storage** section in the root `README.md` for the runtime behaviour.
 
-## Apply the migration
+## Apply the migrations
 
-1. Open the Supabase dashboard for this project.
-2. Go to **SQL Editor**.
-3. Paste the contents of `migrations/0001_entitlements_and_quota.sql` and run it.
-4. Wait a few seconds. The migration ends with `notify pgrst, 'reload schema'`,
-   so PostgREST picks up the new tables and functions without a restart.
+Run these in order in the Supabase **SQL Editor**:
 
-The migration is safe to re-run.
+1. `migrations/0001_entitlements_and_quota.sql` — plans and the daily quota.
+2. `migrations/0002_events_and_snapshots.sql` — snapshots, search/job/account events.
 
-### What it creates
+Run script 0002 only after 0001 has succeeded. Both end with
+`notify pgrst, 'reload schema'`, so PostgREST picks up the new tables and
+functions without a restart, and both are safe to re-run.
+
+### What 0001 creates
 
 | Object | Kind | Purpose |
 |---|---|---|
@@ -26,7 +27,24 @@ The migration is safe to re-run.
 | `public.clear_entitlement(...)` | function | Downgrade to Free, keep history |
 | `public.charge_company(...)` | function | Atomic 5-distinct-companies-per-day check |
 
-Both tables have RLS enabled with no policies, and all privileges are revoked
+### What 0002 creates
+
+| Object | Kind | Purpose |
+|---|---|---|
+| `public.companies` | table | One identity per company name |
+| `public.company_snapshots` | table | Append-only result payloads, keyed by content hash |
+| `public.company_rating_snapshots` | table | Per-source rating rows for a snapshot |
+| `public.job_portals` | table | Portal dimension (`linkedin`, later others) |
+| `public.rating_sources` | table | Rating-source dimension (`ambitionbox`, `glassdoor`) |
+| `public.job_views` | table | Portal-agnostic job listing views |
+| `public.search_events` | table | One row per completed company lookup (no typeahead) |
+| `public.account_events` | table | Billing and account audit trail |
+
+Snapshots are immutable: a refetch with the same content reuses the row via
+`(company_key, country_code, payload_hash)` and only moves `last_verified_at`.
+A snapshot verified within 14 days also acts as an L2 cache behind Redis.
+
+Every table has RLS enabled with no policies, and all privileges are revoked
 from `anon` / `authenticated`. Only `service_role` can read or write them.
 
 ## Backfill existing plans
@@ -49,11 +67,21 @@ after the write succeeds. Re-running is safe.
 select tablename, rowsecurity
   from pg_tables
  where schemaname = 'public'
-   and tablename in ('user_subscriptions', 'user_daily_quota');
+   and tablename in (
+     'user_subscriptions', 'user_daily_quota',
+     'companies', 'company_snapshots', 'company_rating_snapshots',
+     'job_views', 'search_events', 'account_events'
+   );
 
 -- After the backfill:
 select user_id, plan, product, period_end, cancel_at_period_end
   from public.user_subscriptions;
+
+-- After a lookup in the extension:
+select company, entry_point, served_from, plan, latency_ms, occurred_at
+  from public.search_events
+ order by occurred_at desc
+ limit 5;
 ```
 
 From the app, `GET /api/account` should return the same plan as before the

@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    await applyRazorpayEvent(event);
+    await applyRazorpayEvent(event, Date.now(), req.headers.get('x-razorpay-event-id'));
     return NextResponse.json({ received: true });
   } catch (error) {
     console.error('[Razorpay webhook] Error:', error);

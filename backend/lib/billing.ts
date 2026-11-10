@@ -5,6 +5,7 @@
 
 import { createHmac, timingSafeEqual } from 'crypto';
 import { isUuid } from './auth';
+import { logAccountEvent } from './events';
 import {
   clearEntitlement,
   endProAt,
@@ -263,7 +264,11 @@ function periodEndFrom(iso: unknown, product: 'monthly' | 'pass', now: number): 
 }
 
 /** Apply one verified Paddle notification. Unknown events are ignored. */
-export async function applyPaddleEvent(event: unknown, now = Date.now()): Promise<Entitlement | null> {
+export async function applyPaddleEvent(
+  event: unknown,
+  now = Date.now(),
+  providerEventId?: string | null
+): Promise<Entitlement | null> {
   const body = asRecord(event);
   const type = typeof body.event_type === 'string' ? body.event_type : '';
   const data = asRecord(body.data);
@@ -274,6 +279,10 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
   const price = asRecord(firstItem.price);
   const priceId = typeof price.id === 'string' ? price.id : undefined;
   const product = productFrom(custom, priceId);
+  const eventId =
+    providerEventId ||
+    (typeof body.event_id === 'string' ? body.event_id : null) ||
+    (typeof body.notification_id === 'string' ? body.notification_id : null);
 
   if (!userId || !product) return null;
 
@@ -289,6 +298,16 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
     const current = asRecord(data.current_billing_period);
     const ends = typeof current.ends_at === 'string' ? Date.parse(current.ends_at) : now;
     await endProAt(userId, Number.isFinite(ends) ? ends : now);
+    await logAccountEvent({
+      userId,
+      eventType: 'subscription_ended',
+      eventId: eventId ? `paddle:ended:${eventId}` : undefined,
+      provider: 'paddle',
+      product,
+      subscriptionId,
+      periodEnd: Number.isFinite(ends) ? ends : now,
+      properties: { source: 'paddle_webhook', paddle_event: type }
+    });
     return null;
   }
 
@@ -297,7 +316,7 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
     const current = asRecord(data.current_billing_period);
     const periodEnd = periodEndFrom(billing.ends_at || current.ends_at, product, now);
     const scheduled = asRecord(data.scheduled_change);
-    return grantPro({
+    const entitlement = await grantPro({
       userId,
       provider: 'paddle',
       product,
@@ -305,19 +324,50 @@ export async function applyPaddleEvent(event: unknown, now = Date.now()): Promis
       subscriptionId: product === 'monthly' ? subscriptionId : null,
       cancelAtPeriodEnd: scheduled.action === 'cancel'
     });
+    const eventType =
+      product === 'pass'
+        ? 'pass_activated'
+        : type === 'subscription.activated'
+          ? 'subscription_activated'
+          : 'subscription_renewed';
+    await logAccountEvent({
+      userId,
+      eventType,
+      eventId: eventId ? `paddle:${eventType}:${eventId}` : undefined,
+      provider: 'paddle',
+      product,
+      subscriptionId: entitlement.subscriptionId,
+      periodEnd: entitlement.periodEnd,
+      properties: { source: 'paddle_webhook', paddle_event: type }
+    });
+    return entitlement;
   }
 
   if (type === 'subscription.canceled' || type === 'subscription.cancelled') {
     const current = asRecord(data.current_billing_period);
     const ends = typeof current.ends_at === 'string' ? Date.parse(current.ends_at) : now;
     await endProAt(userId, Number.isFinite(ends) ? ends : now);
+    await logAccountEvent({
+      userId,
+      eventType: 'subscription_ended',
+      eventId: eventId ? `paddle:ended:${eventId}` : undefined,
+      provider: 'paddle',
+      product,
+      subscriptionId,
+      periodEnd: Number.isFinite(ends) ? ends : now,
+      properties: { source: 'paddle_webhook', paddle_event: type }
+    });
   }
 
   return null;
 }
 
 /** Apply one verified Razorpay webhook. Unknown events are ignored. */
-export async function applyRazorpayEvent(event: unknown, now = Date.now()): Promise<Entitlement | null> {
+export async function applyRazorpayEvent(
+  event: unknown,
+  now = Date.now(),
+  providerEventId?: string | null
+): Promise<Entitlement | null> {
   const body = asRecord(event);
   const type = typeof body.event === 'string' ? body.event : '';
   const payload = asRecord(body.payload);
@@ -329,21 +379,33 @@ export async function applyRazorpayEvent(event: unknown, now = Date.now()): Prom
   if (!userId || !product) return null;
 
   const subscriptionId = typeof subscription.id === 'string' ? subscription.id : null;
+  const eventId = providerEventId || null;
 
   if (type === 'payment.captured' && product === 'pass') {
-    return grantPro({
+    const entitlement = await grantPro({
       userId,
       provider: 'razorpay',
       product,
       periodEnd: now + PASS_DURATION_MS,
       subscriptionId: null
     });
+    await logAccountEvent({
+      userId,
+      eventType: 'pass_activated',
+      eventId: eventId ? `razorpay:pass_activated:${eventId}` : undefined,
+      provider: 'razorpay',
+      product,
+      subscriptionId: entitlement.subscriptionId,
+      periodEnd: entitlement.periodEnd,
+      properties: { source: 'razorpay_webhook', razorpay_event: type, paymentId: payment.id ?? null }
+    });
+    return entitlement;
   }
 
   if (type === 'subscription.activated' || type === 'subscription.charged') {
     const currentEnd = Number(subscription.current_end);
     const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
-    return grantPro({
+    const entitlement = await grantPro({
       userId,
       provider: 'razorpay',
       product: 'monthly',
@@ -351,11 +413,34 @@ export async function applyRazorpayEvent(event: unknown, now = Date.now()): Prom
       subscriptionId,
       cancelAtPeriodEnd: false
     });
+    const eventType = type === 'subscription.charged' ? 'subscription_renewed' : 'subscription_activated';
+    await logAccountEvent({
+      userId,
+      eventType,
+      eventId: eventId ? `razorpay:${eventType}:${eventId}` : undefined,
+      provider: 'razorpay',
+      product: 'monthly',
+      subscriptionId: entitlement.subscriptionId,
+      periodEnd: entitlement.periodEnd,
+      properties: { source: 'razorpay_webhook', razorpay_event: type }
+    });
+    return entitlement;
   }
 
   if (type === 'subscription.cancelled' || type === 'subscription.completed') {
     const currentEnd = Number(subscription.current_end);
-    await endProAt(userId, Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now);
+    const ends = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now;
+    await endProAt(userId, ends);
+    await logAccountEvent({
+      userId,
+      eventType: 'subscription_ended',
+      eventId: eventId ? `razorpay:ended:${eventId}` : undefined,
+      provider: 'razorpay',
+      product,
+      subscriptionId,
+      periodEnd: ends,
+      properties: { source: 'razorpay_webhook', razorpay_event: type }
+    });
   }
 
   return null;
@@ -404,7 +489,7 @@ export async function confirmRazorpay(userId: string, input: RazorpayConfirmatio
       if (lastStatus === 'active' || lastStatus === 'authenticated') {
         const currentEnd = Number(subscription.current_end);
         const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
-        return grantPro({
+        const entitlement = await grantPro({
           userId,
           provider: 'razorpay',
           product: 'monthly',
@@ -412,6 +497,17 @@ export async function confirmRazorpay(userId: string, input: RazorpayConfirmatio
           subscriptionId,
           cancelAtPeriodEnd: false
         });
+        await logAccountEvent({
+          userId,
+          eventType: 'subscription_activated',
+          eventId: `razorpay:confirm:${paymentId}`,
+          provider: 'razorpay',
+          product: 'monthly',
+          subscriptionId: entitlement.subscriptionId,
+          periodEnd: entitlement.periodEnd,
+          properties: { source: 'checkout_confirm', subscriptionId }
+        });
+        return entitlement;
       }
       if (lastStatus === 'cancelled' || lastStatus === 'completed' || lastStatus === 'halted') break;
     }
@@ -444,13 +540,25 @@ export async function confirmRazorpay(userId: string, input: RazorpayConfirmatio
   }
 
   const periodEnd = product === 'pass' ? now + PASS_DURATION_MS : now + MONTH_FALLBACK_MS;
-  return grantPro({
+  const entitlement = await grantPro({
     userId,
     provider: 'razorpay',
     product,
     periodEnd,
     subscriptionId: null
   });
+  const eventType = product === 'pass' ? 'pass_activated' : 'subscription_activated';
+  await logAccountEvent({
+    userId,
+    eventType,
+    eventId: `razorpay:confirm:${paymentId}`,
+    provider: 'razorpay',
+    product,
+    subscriptionId: null,
+    periodEnd: entitlement.periodEnd,
+    properties: { source: 'checkout_confirm', orderId: orderId || null }
+  });
+  return entitlement;
 }
 
 /**
@@ -470,14 +578,26 @@ export async function reconcileRazorpay(userId: string, now = Date.now()): Promi
     const currentEnd = Number(subscription.current_end);
     const periodEnd = Number.isFinite(currentEnd) && currentEnd > 0 ? currentEnd * 1000 : now + MONTH_FALLBACK_MS;
     if (periodEnd <= now) continue;
-    return grantPro({
+    const subscriptionId = typeof subscription.id === 'string' ? subscription.id : null;
+    const entitlement = await grantPro({
       userId,
       provider: 'razorpay',
       product: 'monthly',
       periodEnd,
-      subscriptionId: typeof subscription.id === 'string' ? subscription.id : null,
+      subscriptionId,
       cancelAtPeriodEnd: false
     });
+    await logAccountEvent({
+      userId,
+      eventType: 'entitlement_restored',
+      eventId: `razorpay:restore:${subscriptionId ?? userId}:${entitlement.periodEnd}`,
+      provider: 'razorpay',
+      product: 'monthly',
+      subscriptionId: entitlement.subscriptionId,
+      periodEnd: entitlement.periodEnd,
+      properties: { source: 'sync_reconcile' }
+    });
+    return entitlement;
   }
 
   const orders = await razorpayGet<{ items?: unknown[] }>('/orders?count=100', auth);
@@ -490,7 +610,19 @@ export async function reconcileRazorpay(userId: string, now = Date.now()): Promi
     const start = Number.isFinite(created) && created > 0 ? created * 1000 : now;
     const periodEnd = start + PASS_DURATION_MS;
     if (periodEnd <= now) continue;
-    return grantPro({ userId, provider: 'razorpay', product: 'pass', periodEnd, subscriptionId: null });
+    const orderId = typeof order.id === 'string' ? order.id : null;
+    const entitlement = await grantPro({ userId, provider: 'razorpay', product: 'pass', periodEnd, subscriptionId: null });
+    await logAccountEvent({
+      userId,
+      eventType: 'entitlement_restored',
+      eventId: `razorpay:restore:pass:${orderId ?? userId}:${entitlement.periodEnd}`,
+      provider: 'razorpay',
+      product: 'pass',
+      subscriptionId: null,
+      periodEnd: entitlement.periodEnd,
+      properties: { source: 'sync_reconcile', orderId }
+    });
+    return entitlement;
   }
 
   return null;
@@ -521,7 +653,7 @@ async function reconcilePaddleSubscription(
   if (!Number.isFinite(ends) || ends <= now) return null;
 
   const scheduled = asRecord(data.scheduled_change);
-  return grantPro({
+  const entitlement = await grantPro({
     userId,
     provider: 'paddle',
     product: 'monthly',
@@ -529,6 +661,17 @@ async function reconcilePaddleSubscription(
     subscriptionId,
     cancelAtPeriodEnd: scheduled.action === 'cancel'
   });
+  await logAccountEvent({
+    userId,
+    eventType: 'entitlement_restored',
+    eventId: `paddle:restore:${subscriptionId}:${entitlement.periodEnd}`,
+    provider: 'paddle',
+    product: 'monthly',
+    subscriptionId: entitlement.subscriptionId,
+    periodEnd: entitlement.periodEnd,
+    properties: { source: 'sync_reconcile' }
+  });
+  return entitlement;
 }
 
 /**
@@ -572,7 +715,19 @@ export async function syncEntitlement(userId: string, now = Date.now()): Promise
   }
   if (reconciled) return reconciled;
 
-  if (existing && checked) await clearEntitlement(userId);
+  if (existing && checked) {
+    await clearEntitlement(userId);
+    await logAccountEvent({
+      userId,
+      eventType: 'entitlement_expired',
+      eventId: `expire:${userId}:${existing.periodEnd}`,
+      provider: existing.provider,
+      product: existing.product,
+      subscriptionId: existing.subscriptionId ?? null,
+      periodEnd: existing.periodEnd,
+      properties: { source: 'sync' }
+    });
+  }
   return null;
 }
 
@@ -697,5 +852,16 @@ export async function cancelSubscription(userId: string, now = Date.now()): Prom
   }
 
   const updated = await markCancelAtPeriodEnd(userId, subscriptionId);
-  return updated || { ...existing, subscriptionId, cancelAtPeriodEnd: true };
+  const cancelled = updated || { ...existing, subscriptionId, cancelAtPeriodEnd: true };
+  await logAccountEvent({
+    userId,
+    eventType: 'cancel_scheduled',
+    eventId: `cancel:${subscriptionId ?? `${userId}:${existing.periodEnd}`}`,
+    provider: existing.provider,
+    product: existing.product,
+    subscriptionId,
+    periodEnd: cancelled.periodEnd,
+    properties: { source: 'account_panel' }
+  });
+  return cancelled;
 }

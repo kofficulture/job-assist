@@ -144,15 +144,20 @@ export async function consumeHourlyLookup(ip: string): Promise<void> {
   }
 }
 
-/** Reserve one daily slot for a free user. A company already counted today is free. */
-export async function consumeDailyCompany(userId: string, companyName: string): Promise<void> {
+/**
+ * Reserve one daily slot for a free user. A company already counted today is
+ * free. Returns the number of distinct companies used today after the charge.
+ */
+export async function consumeDailyCompany(userId: string, companyName: string): Promise<number> {
   if (!isDbConfigured()) throw new QuotaUnavailableError();
   const member = companyQuotaMember(companyName);
   if (!member) throw new QuotaError(secondsUntilUtcMidnight());
 
-  let result: { allowed?: boolean } | undefined;
+  let result: { allowed?: boolean; used?: number } | undefined;
   try {
-    const response = await dbRpc<{ allowed?: boolean } | { allowed?: boolean }[]>('charge_company', {
+    const response = await dbRpc<
+      { allowed?: boolean; used?: number } | { allowed?: boolean; used?: number }[]
+    >('charge_company', {
       p_user: userId,
       p_company: member,
       p_limit: FREE_DAILY_LIMIT
@@ -163,7 +168,10 @@ export async function consumeDailyCompany(userId: string, companyName: string): 
     throw new QuotaUnavailableError();
   }
 
-  if (result?.allowed) return;
+  if (result?.allowed) {
+    const used = Number(result.used);
+    return Number.isFinite(used) && used > 0 ? used : 0;
+  }
   throw new QuotaError(secondsUntilUtcMidnight());
 }
 
