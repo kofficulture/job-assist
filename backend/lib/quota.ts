@@ -1,16 +1,27 @@
 /**
- * Daily free quota and the hourly fresh-lookup brake.
+ * Plan entitlement and the daily free quota.
  *
- * The daily counter is a Redis set of company names for one signed-in user and
- * one UTC day. A repeat company is already in the set, so it does not count again.
- * Pro skips the set. The hourly counter stays per IP for every plan.
+ * Postgres is the system of record:
+ *   user_subscriptions   current plan, provider ids, period end, cancel flag
+ *   user_daily_quota     distinct companies counted for one UTC day
+ *
+ * Redis keeps two things only:
+ *   entitlement:v1:<user>  a 5-minute cache of user_subscriptions
+ *   rl:diligence:v1:<ip>   the hourly fresh-lookup brake (unchanged)
+ *
+ * If Redis is down, entitlement reads fall through to Postgres and the hourly
+ * brake fails open. If Postgres is down, the daily quota fails closed.
  */
 
-import { isRedisConfigured, redisCommand, redisPipeline, RedisError } from './redis';
+import { dbRpc, dbSelect, isDbConfigured } from './db';
+import { isRedisConfigured, redisCommand, redisPipeline } from './redis';
 
 export const FREE_DAILY_LIMIT = 5;
 export const PASS_DURATION_MS = 90 * 24 * 60 * 60 * 1000;
 export const MONTH_FALLBACK_MS = 32 * 24 * 60 * 60 * 1000;
+
+/** How long the entitlement row is cached in Redis. Writes delete the key. */
+const ENTITLEMENT_CACHE_TTL_SECONDS = 5 * 60;
 
 /** Fresh (uncached) lookups allowed per IP per window. Cache hits are free. */
 export const DEFAULT_FRESH_LIMIT = 30;
@@ -40,7 +51,7 @@ export class QuotaError extends Error {
   }
 }
 
-/** Redis could not answer the daily counter or the plan record. Fail closed. */
+/** Postgres could not answer the daily counter or the plan record. Fail closed. */
 export class QuotaUnavailableError extends Error {
   constructor() {
     super('Daily quota is unavailable');
@@ -58,6 +69,19 @@ export interface Entitlement {
   subscriptionId?: string | null;
   /** True when the subscription is cancelled but Pro lasts until periodEnd. */
   cancelAtPeriodEnd?: boolean;
+}
+
+/** One row from public.user_subscriptions. */
+interface UserSubscriptionRow {
+  user_id: string;
+  plan: 'free' | 'pro';
+  status: string;
+  provider: 'paddle' | 'razorpay' | null;
+  product: 'monthly' | 'pass' | null;
+  provider_subscription_id: string | null;
+  period_end: string | null;
+  cancel_at_period_end: boolean;
+  updated_at: string;
 }
 
 function freshLimit(): number {
@@ -83,10 +107,6 @@ export function secondsUntilUtcMidnight(now = Date.now()): number {
 
 function utcDay(now = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
-}
-
-function quotaKey(userId: string, now = Date.now()): string {
-  return `quota:v1:${userId}:${utcDay(now)}`;
 }
 
 function entitlementKey(userId: string): string {
@@ -124,53 +144,38 @@ export async function consumeHourlyLookup(ip: string): Promise<void> {
   }
 }
 
-const RESERVE_COMPANY = `
-local added = redis.call('SADD', KEYS[1], ARGV[1])
-if added == 0 then
-  return 1
-end
-local count = redis.call('SCARD', KEYS[1])
-if count > tonumber(ARGV[2]) then
-  redis.call('SREM', KEYS[1], ARGV[1])
-  return 0
-end
-if redis.call('TTL', KEYS[1]) < 0 then
-  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[3]))
-end
-return 1
-`;
-
 /** Reserve one daily slot for a free user. A company already counted today is free. */
 export async function consumeDailyCompany(userId: string, companyName: string): Promise<void> {
-  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
   const member = companyQuotaMember(companyName);
   if (!member) throw new QuotaError(secondsUntilUtcMidnight());
 
+  let result: { allowed?: boolean } | undefined;
   try {
-    const reserved = await redisCommand([
-      'EVAL',
-      RESERVE_COMPANY,
-      1,
-      quotaKey(userId),
-      member,
-      FREE_DAILY_LIMIT,
-      secondsUntilUtcMidnight() + 3600
-    ]);
-    if (Number(reserved) === 1) return;
-    throw new QuotaError(secondsUntilUtcMidnight());
+    const response = await dbRpc<{ allowed?: boolean } | { allowed?: boolean }[]>('charge_company', {
+      p_user: userId,
+      p_company: member,
+      p_limit: FREE_DAILY_LIMIT
+    });
+    result = Array.isArray(response) ? response[0] : response;
   } catch (error) {
-    if (error instanceof QuotaError) throw error;
     console.error('[Quota] Daily counter failed:', error);
     throw new QuotaUnavailableError();
   }
+
+  if (result?.allowed) return;
+  throw new QuotaError(secondsUntilUtcMidnight());
 }
 
 export async function dailyUsage(userId: string): Promise<number> {
-  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
   try {
-    const count = await redisCommand(['SCARD', quotaKey(userId)]);
-    const used = typeof count === 'number' ? count : Number(count);
-    return Number.isFinite(used) ? used : 0;
+    const rows = await dbSelect<{ used: number }>(
+      'user_daily_quota',
+      `select=used&user_id=eq.${encodeURIComponent(userId)}&day=eq.${utcDay()}&limit=1`
+    );
+    const used = Number(rows[0]?.used);
+    return Number.isFinite(used) && used > 0 ? used : 0;
   } catch (error) {
     console.error('[Quota] Daily usage read failed:', error);
     throw new QuotaUnavailableError();
@@ -186,29 +191,97 @@ export function isPro(entitlement: Entitlement | null, now = Date.now()): boolea
   return !!entitlement && entitlement.plan === 'pro' && entitlement.periodEnd > now;
 }
 
-export async function readEntitlement(userId: string): Promise<Entitlement | null> {
-  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+function entitlementFromRow(row: UserSubscriptionRow | null | undefined): Entitlement | null {
+  if (!row || row.plan !== 'pro') return null;
+  if (row.provider !== 'razorpay' && row.provider !== 'paddle') return null;
+  if (row.product !== 'monthly' && row.product !== 'pass') return null;
+
+  const periodEnd = row.period_end ? Date.parse(row.period_end) : NaN;
+  if (!Number.isFinite(periodEnd)) return null;
+
+  const updatedAt = row.updated_at ? Date.parse(row.updated_at) : NaN;
+  return {
+    plan: 'pro',
+    provider: row.provider,
+    product: row.product,
+    periodEnd,
+    updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now(),
+    subscriptionId: row.provider_subscription_id,
+    cancelAtPeriodEnd: Boolean(row.cancel_at_period_end)
+  };
+}
+
+/**
+ * Cache read. `undefined` means a miss, `null` means a cached "Free". Both are
+ * distinct from a Pro entitlement.
+ */
+async function readCachedEntitlement(userId: string): Promise<Entitlement | null | undefined> {
+  if (!isRedisConfigured()) return undefined;
   try {
     const raw = await redisCommand(['GET', entitlementKey(userId)]);
-    if (typeof raw !== 'string' || !raw) return null;
-    const parsed = JSON.parse(raw) as Entitlement;
-    if (parsed?.plan !== 'pro' || !Number.isFinite(parsed.periodEnd)) return null;
+    if (typeof raw !== 'string' || !raw) return undefined;
+    const parsed = JSON.parse(raw) as Entitlement | null;
+    if (parsed === null) return null;
+    if (parsed?.plan !== 'pro' || !Number.isFinite(parsed.periodEnd)) return undefined;
     return parsed;
   } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    console.error('[Quota] Entitlement read failed:', error);
-    throw new QuotaUnavailableError();
+    console.error('[Quota] Entitlement cache read failed, reading Postgres:', error);
+    return undefined;
   }
 }
 
-async function writeEntitlement(userId: string, entitlement: Entitlement): Promise<void> {
-  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+async function writeCachedEntitlement(userId: string, entitlement: Entitlement | null): Promise<void> {
+  if (!isRedisConfigured()) return;
   try {
-    await redisCommand(['SET', entitlementKey(userId), JSON.stringify(entitlement)]);
+    await redisCommand([
+      'SET',
+      entitlementKey(userId),
+      JSON.stringify(entitlement),
+      'EX',
+      ENTITLEMENT_CACHE_TTL_SECONDS
+    ]);
   } catch (error) {
-    if (error instanceof RedisError || error instanceof QuotaUnavailableError) throw new QuotaUnavailableError();
+    // A cache write failure only costs the next read a Postgres round trip.
+    console.error('[Quota] Entitlement cache write failed:', error);
+  }
+}
+
+async function invalidateCachedEntitlement(userId: string): Promise<void> {
+  if (!isRedisConfigured()) return;
+  try {
+    await redisCommand(['DEL', entitlementKey(userId)]);
+  } catch (error) {
+    // Postgres already committed. The stale value lives for at most the TTL.
+    console.error('[Quota] Entitlement cache invalidate failed:', error);
+  }
+}
+
+function periodEndIso(periodEnd: number): string {
+  return new Date(periodEnd).toISOString();
+}
+
+/** Read the current plan. Postgres first, with Redis as a short-lived cache. */
+export async function readEntitlement(userId: string): Promise<Entitlement | null> {
+  const cached = await readCachedEntitlement(userId);
+  if (cached !== undefined) return cached;
+
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
+
+  let row: UserSubscriptionRow | null = null;
+  try {
+    const rows = await dbSelect<UserSubscriptionRow>(
+      'user_subscriptions',
+      `select=*&user_id=eq.${encodeURIComponent(userId)}&limit=1`
+    );
+    row = rows[0] ?? null;
+  } catch (error) {
+    console.error('[Quota] Entitlement read failed:', error);
     throw new QuotaUnavailableError();
   }
+
+  const entitlement = entitlementFromRow(row);
+  await writeCachedEntitlement(userId, entitlement);
+  return entitlement;
 }
 
 /** Paid through `periodEnd`. A later existing end is kept. */
@@ -220,43 +293,44 @@ export async function grantPro(input: {
   subscriptionId?: string | null;
   cancelAtPeriodEnd?: boolean;
 }): Promise<Entitlement> {
-  const existing = await readEntitlement(input.userId);
-  const periodEnd = Math.max(input.periodEnd, existing?.periodEnd || 0);
-  const samePlan = existing?.provider === input.provider && existing?.product === input.product;
-  const subscriptionId =
-    input.subscriptionId !== undefined
-      ? input.subscriptionId
-      : samePlan
-        ? existing?.subscriptionId ?? null
-        : null;
-  const entitlement: Entitlement = {
-    plan: 'pro',
-    provider: input.provider,
-    product: input.product,
-    periodEnd,
-    updatedAt: Date.now(),
-    subscriptionId: subscriptionId || null,
-    cancelAtPeriodEnd:
-      input.cancelAtPeriodEnd !== undefined
-        ? input.cancelAtPeriodEnd
-        : samePlan
-          ? Boolean(existing?.cancelAtPeriodEnd)
-          : false
-  };
-  await writeEntitlement(input.userId, entitlement);
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
+
+  let response: UserSubscriptionRow | UserSubscriptionRow[] | null;
+  try {
+    response = await dbRpc<UserSubscriptionRow | UserSubscriptionRow[] | null>('grant_pro', {
+      p_user: input.userId,
+      p_provider: input.provider,
+      p_product: input.product,
+      p_period_end: periodEndIso(input.periodEnd),
+      p_subscription_id: input.subscriptionId ?? null,
+      p_cancel_at_period_end: input.cancelAtPeriodEnd ?? null
+    });
+  } catch (error) {
+    console.error('[Quota] Entitlement grant failed:', error);
+    throw new QuotaUnavailableError();
+  }
+
+  await invalidateCachedEntitlement(input.userId);
+
+  const row = Array.isArray(response) ? response[0] : response;
+  const entitlement = entitlementFromRow(row ?? null);
+  if (!entitlement) throw new QuotaUnavailableError();
   return entitlement;
 }
 
 /** A cancellation keeps Pro until the paid period ends, and does not extend it. */
 export async function endProAt(userId: string, periodEnd: number): Promise<void> {
-  const existing = await readEntitlement(userId);
-  if (!existing) return;
-  await writeEntitlement(userId, {
-    ...existing,
-    periodEnd,
-    cancelAtPeriodEnd: true,
-    updatedAt: Date.now()
-  });
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
+  try {
+    await dbRpc<null>('end_pro_at', {
+      p_user: userId,
+      p_period_end: periodEndIso(periodEnd)
+    });
+  } catch (error) {
+    console.error('[Quota] Entitlement end update failed:', error);
+    throw new QuotaUnavailableError();
+  }
+  await invalidateCachedEntitlement(userId);
 }
 
 /** Mark a recurring plan as cancelled without shortening the current period. */
@@ -264,27 +338,38 @@ export async function markCancelAtPeriodEnd(
   userId: string,
   subscriptionId?: string | null
 ): Promise<Entitlement | null> {
-  const existing = await readEntitlement(userId);
-  if (!existing) return null;
-  const updated: Entitlement = {
-    ...existing,
-    subscriptionId: subscriptionId || existing.subscriptionId || null,
-    cancelAtPeriodEnd: true,
-    updatedAt: Date.now()
-  };
-  await writeEntitlement(userId, updated);
-  return updated;
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
+
+  let response: UserSubscriptionRow | UserSubscriptionRow[] | null;
+  try {
+    response = await dbRpc<UserSubscriptionRow | UserSubscriptionRow[] | null>(
+      'mark_cancel_at_period_end',
+      {
+        p_user: userId,
+        p_subscription_id: subscriptionId ?? null
+      }
+    );
+  } catch (error) {
+    console.error('[Quota] Cancel flag update failed:', error);
+    throw new QuotaUnavailableError();
+  }
+
+  await invalidateCachedEntitlement(userId);
+
+  const row = Array.isArray(response) ? response[0] : response;
+  return entitlementFromRow(row ?? null);
 }
 
-/** Remove the paid record so the next account read is Free. */
+/** Downgrade the row to Free. The row and its period_end are kept for history. */
 export async function clearEntitlement(userId: string): Promise<void> {
-  if (!isRedisConfigured()) throw new QuotaUnavailableError();
+  if (!isDbConfigured()) throw new QuotaUnavailableError();
   try {
-    await redisCommand(['DEL', entitlementKey(userId)]);
+    await dbRpc<null>('clear_entitlement', { p_user: userId });
   } catch (error) {
     console.error('[Quota] Entitlement clear failed:', error);
     throw new QuotaUnavailableError();
   }
+  await invalidateCachedEntitlement(userId);
 }
 
 /**

@@ -260,16 +260,42 @@ Pro is the paid plan from Milestone 8. Until that payment is confirmed, every ca
 
 A lookup now requires a Google sign-in. The extension opens `http://localhost:3000/login`, Supabase completes Google sign-in, and the callback hands the session back to the extension. The options page shows the account. The old Free/Pro switch is gone.
 
-**Free quota.** A signed-in free user can load **5 distinct companies per UTC day**, including companies served from the cache. A second lookup of a company already counted that day is free. The full report still comes back. Over the limit, `429` with `code: "daily_quota"` and no Serper or Google News call. The side panel offers an upgrade. The daily counter fails closed: if Redis cannot answer, the lookup returns `503`. The older hourly limit (30 fresh lookups per IP) still applies to every plan, including Pro, and still fails open.
+**Free quota.** A signed-in free user can load **5 distinct companies per UTC day**, including companies served from the cache. A second lookup of a company already counted that day is free. The full report still comes back. Over the limit, `429` with `code: "daily_quota"` and no Serper or Google News call. The side panel offers an upgrade. The daily counter fails closed: if Postgres cannot answer, the lookup returns `503`. The older hourly limit (30 fresh lookups per IP) still applies to every plan, including Pro, and still fails open.
 
-**Pro.** A paid plan removes the daily cap and unlocks the job-list badges. The record lives in Redis at `entitlement:v1:<user id>` until `periodEnd`. The side panel and the badges only read that plan.
+**Pro.** A paid plan removes the daily cap and unlocks the job-list badges. The record lives in `public.user_subscriptions` until `period_end`; Redis caches it at `entitlement:v1:<user id>` for five minutes. The side panel and the badges only read that plan.
 
 **Checkout.** The billing page asks for a country, and the account page has a matching **Billing region** selector that shows USD or INR prices. India starts a Razorpay checkout (monthly subscription, or a one-time 90-day order). Every other country starts a Paddle checkout at $6.99 / month or $14.99 for 90 days. Webhooks at `POST /api/billing/paddle` and `POST /api/billing/razorpay` check the signature, then grant Pro. Keys stay empty until the sandbox accounts exist; checkout then returns `503` with `code: "billing_unconfigured"`. Display prices come from `GET /api/billing/prices?country=XX` (minor units). India resolves the live Razorpay plan, cached for 10 minutes, and `RAZORPAY_PASS_AMOUNT_PAISE`; other countries use the Paddle prices. After checkout the billing page polls the account for up to three minutes, then keeps checking on focus, and sends `JD_REFRESH` to the extension. The side panel gains a **Pro** pill, the account page updates, and the LinkedIn badges unlock without a reload. The billing page also shows the current plan with its next billing date (Monthly) or expiry date (90-day pass).
 
-**Cancellation and expiry.** A Monthly subscriber can cancel from the billing page or the extension account page. `POST /api/billing/cancel` calls the provider's cancel-at-period-end API (Razorpay `cancel_at_cycle_end`, Paddle `effective_from: next_billing_period`), and Pro stays active until `periodEnd`; the cancellation is recorded on the entitlement. The 90-day pass has no renewal and cannot be cancelled. On login and whenever the side panel or account page opens, `POST /api/billing/sync` re-checks the provider, restores a still-paid plan, and deletes an expired subscription or pass so `/api/account` reports Free. The extension writes that Free state to `chrome.storage.local`, so the Pro pill disappears without a manual reset.
+**Cancellation and expiry.** A Monthly subscriber can cancel from the billing page or the extension account page. `POST /api/billing/cancel` calls the provider's cancel-at-period-end API (Razorpay `cancel_at_cycle_end`, Paddle `effective_from: next_billing_period`), and Pro stays active until `periodEnd`; the cancellation is recorded on the entitlement. The 90-day pass has no renewal and cannot be cancelled. On login and whenever the side panel or account page opens, `POST /api/billing/sync` re-checks the provider, restores a still-paid plan, and downgrades an expired subscription or pass to Free so `/api/account` reports Free. The extension writes that Free state to `chrome.storage.local`, so the Pro pill disappears without a manual reset.
 
 Before Google sign-in works, enable the Google provider in Supabase and add `http://localhost:3000/auth/callback` to the redirect allow list. The Google Cloud client uses `https://<project>.supabase.co/auth/v1/callback` as its redirect URI. Sign in opens in a browser tab. When Google returns, that tab hands the session to the extension and the side panel updates.
 
+## Storage: Supabase (system of record) and Redis (cache)
+
+Plan state and the daily quota are stored in Postgres. Redis is only a cache:
+
+| Data | Postgres | Redis |
+|---|---|---|
+| Current plan, provider ids, period end, cancel flag | `user_subscriptions` (1 row per user) | `entitlement:v1:<user>`, 5 min |
+| 5 companies/day ledger | `user_daily_quota` (1 row per user per UTC day) | none |
+| Hourly fresh-lookup brake | none | `rl:diligence:v1:<ip>:<window>`, window length |
+| Company diligence payload | none yet | `diligence:v2:*` / `diligence:v3:*`, 14 days |
+
+The entitlement cache is deleted on every write (`grant_pro`, `end_pro_at`, `mark_cancel_at_period_end`, `clear_entitlement`). A Redis outage therefore changes nothing: reads fall through to Postgres, and the hourly brake fails open. A Postgres outage fails the daily quota closed with `503`.
+
+**One-time setup.** Run `backend/supabase/migrations/0001_entitlements_and_quota.sql` in the Supabase SQL Editor (see `backend/supabase/README.md`). It creates both tables, enables RLS with no policies, and adds five functions: `grant_pro`, `end_pro_at`, `mark_cancel_at_period_end`, `clear_entitlement`, and `charge_company`. All are executable only by `service_role`.
+
+**Backfill.** After the migration, copy existing Redis plans into Postgres and delete the old cache keys:
+
+```bash
+cd backend
+node scripts/backfill-entitlements.mjs --dry-run
+node scripts/backfill-entitlements.mjs
+```
+
+The backfill is safe to re-run; `grant_pro` keeps the later `period_end`.
+
+**Why `charge_company` is a function.** The 5/day rule is "5 distinct companies per UTC day". It is enforced in one `plpgsql` transaction with `select ... for update` on the user's day row, so two simultaneous lookups cannot both take the fifth slot. The company list lives in `user_daily_quota.companies`, which also makes a repeat company free without another query.
 
 ## Milestone 9: API layer strengthening
 
