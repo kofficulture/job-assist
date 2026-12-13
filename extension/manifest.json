@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Job Diligence Copilot - Reviews & Layoff Alerts",
-  "version": "1.3.2",
-  "description": "Instantly check Glassdoor & AmbitionBox ratings and layoff news while browsing jobs on LinkedIn.",
+  "name": "Job Assist — Reviews & Layoffs Info",
+  "version": "1.5.1",
+  "description": "Reviews and layoffs info while you browse jobs on LinkedIn—Glassdoor, AmbitionBox, and Layoffs.fyi via your local API.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Job Diligence Copilot",
+    "default_title": "Job Assist — Reviews & Layoffs Info",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -29,15 +29,16 @@
   "permissions": [
     "storage",
     "sidePanel",
-    "activeTab"
+    "activeTab",
+    "scripting",
+    "tabs"
   ],
-  "externally_connectable": {
-    "matches": ["http://localhost:3000/*", "http://127.0.0.1:3000/*"]
-  },
   "host_permissions": [
     "*://*.linkedin.com/*",
     "http://localhost:3000/*",
     "http://127.0.0.1:3000/*",
+    "https://*.inc1.devtunnels.ms/*",
+    "https://*.devtunnels.ms/*",
     "https://fonts.googleapis.com/*",
     "https://fonts.gstatic.com/*"
   ],
@@ -46,7 +47,7 @@
       "matches": [
         "*://*.linkedin.com/*"
       ],
-      "js": ["session.js", "feed-badges.js", "content.js"],
+      "js": ["settings.js", "feed-badges.js", "dist/content.js"],
       "run_at": "document_idle"
     }
   ]

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Job Diligence account</title>
+    <title>Job Assist settings</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -11,62 +11,52 @@
   </head>
   <body>
     <main class="page">
-      <header class="account-head">
-        <span class="avatar" id="avatar" aria-hidden="true">J</span>
-        <div class="identity">
-          <p class="eyebrow">Job Diligence</p>
-          <h1>Account</h1>
-          <p class="sub" id="sub">Sign in to see your plan and usage.</p>
+      <header class="page-header">
+        <div class="page-intro">
+          <h1>Settings</h1>
+          <p class="sub">Connect the extension to your local API.</p>
         </div>
-        <span class="plan-badge" id="plan-badge" hidden>Free</span>
       </header>
 
-      <section class="usage card" id="usage" hidden>
-        <div class="usage-head">
-          <h2>Today</h2>
-          <span class="usage-count" id="usage-count">0 of 5 checks</span>
+      <section class="card" aria-labelledby="api-heading">
+        <div class="card-head">
+          <h2 id="api-heading">API server</h2>
+          <p class="card-lead">
+            Company lookups run on your machine. The panel and badges call this URL; only review
+            requests use your Serper key on the server.
+          </p>
         </div>
-        <div class="meter" id="meter" role="progressbar" aria-label="Company checks used today" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
-          <span class="meter-fill" id="meter-fill"></span>
+        <div class="field">
+          <label for="api-base">Backend URL</label>
+          <div class="field-row">
+            <input
+              id="api-base"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="http://127.0.0.1:3000"
+            />
+            <button id="save" class="primary" type="button">Test connection</button>
+          </div>
         </div>
-        <p class="note" id="usage-note"></p>
-        <div class="subscription-actions" id="subscription-actions" hidden>
-          <button id="cancel" class="ghost danger" type="button">Cancel subscription</button>
-          <p class="note" id="cancel-note" role="status"></p>
-        </div>
-      </section>
-
-      <section class="signin-card card" id="signin-card" hidden>
-        <h2>Sign in to get started</h2>
-        <p>Create a free account with Google. Five company checks a day, no card needed.</p>
-        <button id="signin" class="primary" type="button">Sign in with Google</button>
+        <p class="hint">
+          Start the API with <code>cd backend && npm run dev</code> and set
+          <code>SERPER_API_KEY</code> in <code>backend/.env.local</code>.
+        </p>
         <p class="status" id="status" role="status"></p>
       </section>
 
-      <section class="plans-section">
-        <div class="section-head">
-          <div class="section-title">
-            <h2>Plans</h2>
-            <p id="plans-sub">Pick the plan that fits your search.</p>
-          </div>
-          <div class="region-field">
-            <label for="region">Billing region</label>
-            <select id="region"></select>
-          </div>
+      <section class="card" aria-labelledby="layoffs-heading">
+        <div class="card-head">
+          <h2 id="layoffs-heading">Layoffs data</h2>
+          <p class="card-lead">Refresh the bundled Layoffs.fyi snapshot (no API key).</p>
         </div>
-        <div class="plan-grid" id="plans" aria-label="Plans"></div>
-        <p class="price-note" id="price-note">Billed in USD with Paddle. Tax is added at checkout.</p>
-        <div class="checkout" id="checkout">
-          <button id="primary" class="primary" type="button">Upgrade to Monthly</button>
-          <p class="fine" id="fine">You will confirm your billing country on the next step.</p>
-        </div>
+        <button id="refresh-layoffs" class="ghost" type="button">Download latest layoffs data</button>
+        <p class="status" id="layoffs-status" role="status"></p>
       </section>
-
-      <footer class="foot" id="foot">
-        <button id="secondary" class="ghost" type="button" hidden>Sign out</button>
-      </footer>
     </main>
-    <script src="session.js"></script>
+    <script src="settings.js"></script>
     <script src="options.js"></script>
   </body>
 </html>

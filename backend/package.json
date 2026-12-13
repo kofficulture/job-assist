@@ -1,20 +1,24 @@
 {
-  "name": "job-diligence-backend",
+  "name": "job-assist-backend",
   "version": "1.0.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "build:layoffs": "node scripts/build-layoffs-dataset.mjs"
+    "build:layoffs": "node scripts/build-layoffs-dataset.mjs",
+    "verify": "node scripts/verify-setup.mjs"
   },
   "dependencies": {
+    "better-sqlite3": "^11.8.1",
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",

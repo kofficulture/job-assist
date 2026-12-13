@@ -1,156 +1,50 @@
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const envPath = path.resolve(__dirname, '../.env.local');
 
-// 1. Read .env.local
 if (!fs.existsSync(envPath)) {
   console.error('❌ .env.local not found at:', envPath);
   process.exit(1);
 }
 
-const envContent = fs.readFileSync(envPath, 'utf8');
 const env = {};
-envContent.split('\n').forEach(line => {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('#')) return;
-  const eqIdx = trimmed.indexOf('=');
-  if (eqIdx !== -1) {
-    const key = trimmed.slice(0, eqIdx).trim();
-    const val = trimmed.slice(eqIdx + 1).trim();
-    env[key] = val;
-  }
-});
-
-console.log('====================================================');
-console.log('🔍 Checking Milestone 1: Credentials & API Services');
-console.log('====================================================\n');
-
-let allPassed = true;
-
-// Check Search API (Serper.dev)
-async function checkSearchAPI() {
-  const serperKey = env.SERPER_API_KEY;
-
-  if (!serperKey) {
-    console.log('⚠️  [1/3] Search Engine (Serper.dev): PENDING (Please add SERPER_API_KEY to backend/.env.local)');
-    allPassed = false;
-    return;
-  }
-
-  try {
-    const sRes = await fetch('https://google.serper.dev/search', {
-      method: 'POST',
-      headers: {
-        'X-API-KEY': serperKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ q: 'test' }),
-    });
-    const data = await sRes.json();
-    if (sRes.ok) {
-      console.log('✅ [1/3] Search Engine (Serper.dev): CONNECTED successfully!');
-    } else {
-      console.log(`❌ [1/3] Serper Error (${sRes.status}):`, data.message || JSON.stringify(data));
-      allPassed = false;
+fs.readFileSync(envPath, 'utf8')
+  .split('\n')
+  .forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) return;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx !== -1) {
+      env[trimmed.slice(0, eqIdx).trim()] = trimmed.slice(eqIdx + 1).trim();
     }
-  } catch (err) {
-    console.log('❌ [1/3] Serper Connection Failed:', err.message);
-    allPassed = false;
-  }
+  });
+
+console.log('Checking Serper API key...\n');
+const serperKey = env.SERPER_API_KEY;
+if (!serperKey) {
+  console.log('⚠️  Add SERPER_API_KEY to backend/.env.local');
+  process.exit(1);
 }
 
-// Check Supabase
-async function checkSupabase() {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
-  const pubKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!url || !pubKey) {
-    console.log('⚠️  [2/3] Supabase: SKIPPED (Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in .env.local)');
-    allPassed = false;
-    return;
-  }
-
-  try {
-    const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/health`, {
-      headers: {
-        'apikey': pubKey,
-        'Authorization': `Bearer ${pubKey}`,
-      },
-    });
-    if (res.ok) {
-      console.log('✅ [2/3] Supabase (Publishable Key): CONNECTED successfully!');
-    } else {
-      console.log(`❌ [2/3] Supabase Auth Ping Failed (${res.status})`);
-      allPassed = false;
-    }
-
-    const secretKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
-    if (secretKey) {
-      const sRes = await fetch(`${url.replace(/\/$/, '')}/auth/v1/health`, {
-        headers: {
-          'apikey': secretKey,
-          'Authorization': `Bearer ${secretKey}`,
-        },
-      });
-      if (sRes.ok) {
-        console.log('✅ [2/3] Supabase (Secret Key): CONNECTED successfully!');
-      } else {
-        console.log(`❌ [2/3] Supabase Secret Key Failed (${sRes.status})`);
-        allPassed = false;
-      }
-    }
-  } catch (err) {
-    console.log('❌ [2/3] Supabase Connection Failed:', err.message);
-    allPassed = false;
-  }
-}
-
-// Check Upstash Redis
-async function checkUpstash() {
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-
-  if (!url || !token) {
-    console.log('⚠️  [3/3] Upstash Redis: SKIPPED (Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN in .env.local)');
-    allPassed = false;
-    return;
-  }
-
-  try {
-    const res = await fetch(`${url.replace(/\/$/, '')}/ping`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-      },
-    });
-    const data = await res.json();
-    if (res.ok && data.result === 'PONG') {
-      console.log('✅ [3/3] Upstash Redis: CONNECTED successfully (PONG)!');
-    } else {
-      console.log(`❌ [3/3] Upstash Redis Ping Failed:`, JSON.stringify(data));
-      allPassed = false;
-    }
-  } catch (err) {
-    console.log('❌ [3/3] Upstash Redis Connection Failed:', err.message);
-    allPassed = false;
-  }
-}
-
-async function run() {
-  await checkSearchAPI();
-  await checkSupabase();
-  await checkUpstash();
-
-  console.log('\n----------------------------------------------------');
-  if (allPassed) {
-    console.log('🎉 Milestone 1 verification complete! All services ready.');
+try {
+  const res = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: { 'X-API-KEY': serperKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q: 'test' })
+  });
+  if (res.ok) {
+    console.log('✅ Serper.dev: connected');
   } else {
-    console.log('ℹ️  Please fill in the missing credentials in backend/.env.local and re-run.');
+    const data = await res.json().catch(() => ({}));
+    console.log('❌ Serper error:', data.message || res.status);
+    process.exit(1);
   }
-  console.log('----------------------------------------------------');
+} catch (err) {
+  console.log('❌ Serper connection failed:', err.message);
+  process.exit(1);
 }
 
-run();
+console.log('\n✅ Ready. Run: cd backend && npm run dev');

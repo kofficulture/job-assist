@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
-import './account.css';
 
 export const metadata = {
-  title: 'Job Diligence',
-  description: 'Sign in and upgrade Job Diligence.'
+  title: 'Job Assist',
+  description: 'Local API for the Job Assist browser extension.'
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

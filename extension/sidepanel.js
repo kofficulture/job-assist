@@ -6,7 +6,12 @@
  * Typeahead never calls Serper and never spends a daily lookup.
  */
 
-const API_BASE = 'http://localhost:3000';
+async function apiFetch(path, init) {
+  if (typeof JASettings !== 'undefined' && JASettings.apiFetch) {
+    return JASettings.apiFetch(path, init);
+  }
+  return fetch(`http://127.0.0.1:3000${path}`, init);
+}
 
 const LAYOFF_BADGE = {
   NONE_REPORTED: { label: 'No recent layoffs', tone: 'green' },
@@ -24,7 +29,8 @@ const app = document.getElementById('app');
 // Recently viewed companies live only in this browser profile. Nothing is sent
 // to the backend: every successful lookup is snapshotted locally so the list
 // renders instantly, costs no quota, and is unaffected by the shared cache.
-const RECENT_KEY = 'jdRecent';
+const RECENT_KEY = 'jaRecent';
+const LEGACY_RECENT_KEY = 'jdRecent';
 const RECENT_STORED = 20;
 const RECENT_SHOWN = 5;
 const RECENT_MAX_AGE_MS = 48 * 60 * 60 * 1000;
@@ -36,8 +42,7 @@ let shownKey = null;
 let phase = 'idle';
 let requestSeq = 0;
 let recent = [];
-let signedIn = false;
-let plan = 'free';
+let signedIn = true;
 let viewState = { phase: 'idle' };
 let previewMode = false;
 
@@ -118,29 +123,14 @@ function relativeTime(at) {
   return `${Math.round(hours / 24)}d ago`;
 }
 
-function planOf(account) {
-  if (!account || account.plan !== 'pro') return 'free';
-  if (account.periodEnd && account.periodEnd <= Date.now()) return 'free';
-  return 'pro';
-}
-
-function isProPlan() {
-  return plan === 'pro';
-}
-
 function updatePlanChrome() {
-  const pro = isProPlan();
   const badge = document.getElementById('pro-badge');
-  if (badge) {
-    badge.hidden = !pro;
-    if (pro) badge.textContent = 'Pro';
-  }
-  const account = document.getElementById('account');
-  if (!account) return;
-  account.classList.toggle('is-pro', pro);
-  const label = pro ? 'Pro plan — account and billing' : 'Account and upgrade';
-  account.title = label;
-  account.setAttribute('aria-label', label);
+  if (badge) badge.hidden = true;
+  const settingsBtn = document.getElementById('settings');
+  if (!settingsBtn) return;
+  const label = 'Settings';
+  settingsBtn.title = label;
+  settingsBtn.setAttribute('aria-label', label);
 }
 
 function monogram(label) {
@@ -162,9 +152,7 @@ function companyMetaText(company) {
 }
 
 function lookupFootnote() {
-  return isProPlan()
-    ? 'Results are cached for 14 days. Typeahead suggestions are free.'
-    : 'One lookup uses one of your daily searches. Results are cached for 14 days.';
+  return 'Runs on your local backend. Results are cached for 14 days. Wikidata suggestions are free.';
 }
 
 // ---------------------------------------------------------------------------
@@ -177,8 +165,13 @@ function readRecent() {
       resolve(recent);
       return;
     }
-    chrome.storage.local.get(RECENT_KEY, (data) => {
-      resolve(Array.isArray(data?.[RECENT_KEY]) ? data[RECENT_KEY] : []);
+    chrome.storage.local.get([RECENT_KEY, LEGACY_RECENT_KEY], (data) => {
+      let list = Array.isArray(data?.[RECENT_KEY]) ? data[RECENT_KEY] : [];
+      if (!list.length && Array.isArray(data?.[LEGACY_RECENT_KEY])) {
+        list = data[LEGACY_RECENT_KEY];
+        chrome.storage.local.set({ [RECENT_KEY]: list });
+      }
+      resolve(list);
     });
   });
 }
@@ -190,22 +183,6 @@ function writeRecent(list) {
       return;
     }
     chrome.storage.local.set({ [RECENT_KEY]: list }, resolve);
-  });
-}
-
-async function readSignedIn() {
-  try {
-    const session = await JDSession.read();
-    return Boolean(session && session.accessToken);
-  } catch {
-    return false;
-  }
-}
-
-async function readPlan() {
-  if (!isExtensionPage()) return 'free';
-  return new Promise((resolve) => {
-    chrome.storage.local.get('jdAccount', (data) => resolve(planOf(data.jdAccount)));
   });
 }
 
@@ -487,18 +464,11 @@ function handleSearchInput(value) {
 
 async function fetchSuggestions(query, seq) {
   try {
-    const res = await JDSession.authorizedFetch(
-      `${API_BASE}/api/company/search?q=${encodeURIComponent(query)}`,
-      { headers: { Accept: 'application/json' } }
-    );
+    const res = await apiFetch(`/api/company/search?q=${encodeURIComponent(query)}`, {
+      headers: { Accept: 'application/json' }
+    });
     if (seq !== searchSeq) return;
 
-    if (res.status === 401) {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
-      return;
-    }
     if (!res.ok) {
       searchBusy = false;
       searchFailed = true;
@@ -515,14 +485,8 @@ async function fetchSuggestions(query, seq) {
     searchActive = 0;
     phase = searchResults.length ? 'suggest' : 'nomatch';
     render({ phase, keepFocus: true });
-  } catch (error) {
+  } catch {
     if (seq !== searchSeq) return;
-    if (error && error.code === 'auth') {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
-      return;
-    }
     searchBusy = false;
     searchFailed = true;
     phase = 'searchError';
@@ -677,6 +641,13 @@ function renderIdle(state) {
   screen.appendChild(
     el('p', 'search-footnote', 'Company names come from Wikidata. Lookups only run when you pick a result.')
   );
+  screen.appendChild(
+    el(
+      'p',
+      'search-footnote',
+      'Already on LinkedIn Jobs? Use Detect job in the header — no tab refresh needed.'
+    )
+  );
   app.appendChild(screen);
 
   if (state && state.focusSearch) focusSearch();
@@ -821,12 +792,10 @@ function layoffRecords(dataset) {
   return chosen.slice(0, 3);
 }
 
-function errorMessage(status, code) {
-  if (code === 'daily_quota') return 'You have checked 5 companies today. Upgrade to keep going.';
-  if (status === 429) return 'Too many fresh lookups this hour. Companies already checked will still load.';
-  if (status === 503) return 'Company lookups are paused. Try again shortly.';
-  if (status === 502) return 'Review lookup failed. Try again in a moment.';
-  return 'Could not load company diligence. Is the backend running?';
+function errorMessage(status) {
+  if (status === 502) return 'Review lookup failed. Check SERPER_API_KEY in backend/.env.local.';
+  if (status === 500) return 'Backend misconfigured. Check the terminal running npm run dev.';
+  return 'Could not load company diligence. Is the backend running at the URL in Settings?';
 }
 
 function companyBlock(companyName, company) {
@@ -1005,11 +974,10 @@ function renderCompany(state) {
   if (state.phase === 'error') {
     const error = el('div', 'result-error');
     error.appendChild(el('p', 'error', state.message));
-    const retry = el('button', 'retry', state.upgrade ? 'Upgrade' : 'Try again');
+    const retry = el('button', 'retry', 'Try again');
     retry.type = 'button';
     retry.addEventListener('click', () => {
-      if (state.upgrade) JDSession.openBilling();
-      else loadCompany(state.companyName, true, state.company, lastLookupMeta);
+      loadCompany(state.companyName, true, state.company, lastLookupMeta);
     });
     error.appendChild(retry);
     screen.appendChild(error);
@@ -1034,22 +1002,12 @@ function render(state) {
   const focus = state && state.keepFocus ? captureSearchFocus() : null;
   app.replaceChildren();
 
-  if (!state || state.phase === 'signedOut' || (state.phase === 'empty' && !signedIn)) {
-    const screen = el('div', 'screen signed-out');
-    const intro = el('div', 'empty-intro');
-    intro.appendChild(el('h2', 'section-label', 'Get started'));
-    intro.appendChild(el('p', 'empty-title', 'Sign in to get started'));
-    intro.appendChild(
-      el(
-        'p',
-        'empty-copy',
-        'Create a free account to search any employer and check reviews and layoff signals while you browse LinkedIn jobs.'
-      )
-    );
-    screen.appendChild(intro);
-    screen.appendChild(signInButton());
-    screen.appendChild(el('p', 'signin-note', 'Free to start · 5 company checks a day'));
-    app.appendChild(screen);
+  if (!state || state.phase === 'signedOut') {
+    signedIn = true;
+    phase = 'idle';
+    renderIdle({ phase: 'idle', focusSearch: state?.focusSearch, keepFocus: state?.keepFocus });
+    if (focus) focusSearch(focus);
+    else if (state?.focusSearch) focusSearch();
     return;
   }
 
@@ -1073,32 +1031,95 @@ function render(state) {
 // Lookup
 // ---------------------------------------------------------------------------
 
-function signInButton(label) {
-  const button = el('button', 'cta', label || 'Sign in with Google');
-  button.type = 'button';
-  button.addEventListener('click', async () => {
-    button.disabled = true;
-    const waiting = el(
-      'p',
-      'status',
-      'Continue with Google in the browser tab. This panel updates when that finishes.'
-    );
-    app.appendChild(waiting);
-    const result = await JDSession.signIn();
-    if (result && result.ok) {
-      signedIn = true;
-      phase = 'idle';
-      render({ phase: 'idle' });
-      return;
-    }
-    waiting.remove();
-    button.disabled = false;
-    app.appendChild(el('p', 'error', (result && result.error) || 'Sign-in did not finish.'));
-  });
-  return button;
+let detectJobInFlight = false;
+
+function detectJobMessage(reason) {
+  switch (reason) {
+    case 'not_jobs_tab':
+      return 'Open a LinkedIn Jobs page (URL contains /jobs), select a listing, then tap Detect job.';
+    case 'no_job':
+      return 'No company found. Click a job card in the list, then tap Detect job again.';
+    case 'not_jobs_page':
+      return 'This LinkedIn tab is not on Jobs. Go to Jobs search and try again.';
+    case 'inject_failed':
+      return 'Could not reach the page. Refresh the LinkedIn tab, then try again.';
+    case 'timeout':
+      return 'Detect timed out. Refresh the LinkedIn tab or reload the extension, then try again.';
+    case 'busy':
+      return 'Already detecting — wait a moment.';
+    default:
+      return 'Could not detect a job on this tab.';
+  }
 }
 
-function openAccountPage() {
+function messageWithTimeout(message, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms);
+    try {
+      chrome.runtime.sendMessage(message, (result) => {
+        window.clearTimeout(timer);
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message || 'message_failed'));
+          return;
+        }
+        resolve(result);
+      });
+    } catch (error) {
+      window.clearTimeout(timer);
+      reject(error);
+    }
+  });
+}
+
+async function detectJobOnActiveTab(options) {
+  const silent = options && options.silent;
+  const button = document.getElementById('detect-job');
+  if (!isExtensionPage() || !chrome.runtime?.sendMessage) return false;
+  if (detectJobInFlight) {
+    if (!silent) showDetectNote(detectJobMessage('busy'));
+    return false;
+  }
+  detectJobInFlight = true;
+  if (!silent && button) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+  }
+  try {
+    const result = await messageWithTimeout({ type: 'DETECT_LINKEDIN_JOB' }, 12000);
+    if (result?.ok && result.job?.companyName) {
+      onActiveJob(result.job);
+      return true;
+    }
+    if (!silent) showDetectNote(detectJobMessage(result?.reason));
+    return false;
+  } catch (error) {
+    if (!silent) {
+      const reason = error?.message === 'timeout' ? 'timeout' : 'inject_failed';
+      showDetectNote(detectJobMessage(reason));
+    }
+    return false;
+  } finally {
+    detectJobInFlight = false;
+    if (!silent && button) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function showDetectNote(text) {
+  const note = el('p', 'detect-note', text);
+  app.prepend(note);
+  window.setTimeout(() => note.remove(), 6000);
+}
+
+function installDetectJobButton() {
+  const button = document.getElementById('detect-job');
+  if (!button || !isExtensionPage()) return;
+  button.addEventListener('click', () => detectJobOnActiveTab());
+}
+
+function openSettingsPage() {
   if (typeof chrome === 'undefined') return;
   if (chrome.runtime?.openOptionsPage) {
     chrome.runtime.openOptionsPage();
@@ -1109,10 +1130,10 @@ function openAccountPage() {
   }
 }
 
-function installAccountButton() {
-  const button = document.getElementById('account');
+function installSettingsButton() {
+  const button = document.getElementById('settings');
   if (!button) return;
-  button.addEventListener('click', openAccountPage);
+  button.addEventListener('click', openSettingsPage);
 }
 
 async function loadCompany(companyName, force, company, meta) {
@@ -1141,36 +1162,19 @@ async function loadCompany(companyName, force, company, meta) {
   if (selectedCompany.domain) params.set('domain', selectedCompany.domain);
   // Telemetry only: which surface started the lookup and, for a job, which
   // job_views row it came from. The backend logs the completed search.
-  if (lastLookupMeta.entryPoint) params.set('entryPoint', lastLookupMeta.entryPoint);
-  if (lastLookupMeta.q) params.set('q', String(lastLookupMeta.q).slice(0, 200));
-  if (lastLookupMeta.jobViewId) params.set('jobViewId', lastLookupMeta.jobViewId);
-
   // The diligence endpoint returns reviews and layoffs together, from a 14-day
   // cache when one exists. This panel shows the company, the two ratings, the
   // layoff status, and the fetch date — nothing else from the payload.
   try {
-    const res = await JDSession.authorizedFetch(`${API_BASE}/api/company/diligence?${params.toString()}`);
+    const res = await apiFetch(`/api/company/diligence?${params.toString()}`);
     if (seq !== requestSeq) return;
-    if (res.status === 401) {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
-      return;
-    }
     if (!res.ok) {
-      let code = '';
-      try {
-        code = (await res.json()).code || '';
-      } catch {
-        code = '';
-      }
       phase = 'error';
       render({
         phase: 'error',
         companyName: displayName,
         company: selectedCompany,
-        message: errorMessage(res.status, code),
-        upgrade: code === 'daily_quota'
+        message: errorMessage(res.status)
       });
       return;
     }
@@ -1187,14 +1191,8 @@ async function loadCompany(companyName, force, company, meta) {
       layoffs: data.layoffs,
       timestamp: data.timestamp
     });
-  } catch (error) {
+  } catch {
     if (seq !== requestSeq) return;
-    if (error && error.code === 'auth') {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
-      return;
-    }
     phase = 'error';
     render({
       phase: 'error',
@@ -1205,80 +1203,14 @@ async function loadCompany(companyName, force, company, meta) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Job view telemetry
-// ---------------------------------------------------------------------------
-
-const PANEL_SESSION_ID =
-  typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-const jobViewCache = new Map();
 let lastLookupMeta = {};
 
-function jobViewKey(job) {
-  return `${job.jobId || 'unknown'}::${String(job.companyName || '').toLowerCase()}`;
-}
-
-/**
- * Record one detail view of the job shown in the panel and return its
- * job_views id, so the company lookup can link back to it. Best-effort: a
- * logging failure must never block the lookup.
- */
-function ensureJobView(job) {
-  const key = jobViewKey(job);
-  const cached = jobViewCache.get(key);
-  if (cached) return cached;
-
-  const task = (async () => {
-    try {
-      const res = await JDSession.authorizedFetch(`${API_BASE}/api/events/job-views`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          views: [
-            {
-              clientEventId:
-                typeof crypto !== 'undefined' && crypto.randomUUID
-                  ? crypto.randomUUID()
-                  : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-              portal: 'linkedin',
-              portalJobId: job.jobId && job.jobId !== 'N/A' ? job.jobId : null,
-              company: job.companyName,
-              jobTitle: job.jobTitle || null,
-              location: job.location || null,
-              viewKind: 'detail',
-              surface: 'side_panel',
-              sessionId: PANEL_SESSION_ID,
-              occurredAt: Date.now(),
-              metadata: job.updatedAt ? { detectedAt: job.updatedAt } : undefined
-            }
-          ]
-        }),
-        // Telemetry must not delay the lookup if the backend is slow.
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined
-      });
-      if (!res.ok) return null;
-      const data = await res.json().catch(() => null);
-      return data?.stored?.[0]?.id || null;
-    } catch {
-      return null;
-    }
-  })();
-
-  jobViewCache.set(key, task);
-  if (jobViewCache.size > 100) {
-    const oldest = jobViewCache.keys().next().value;
-    if (oldest) jobViewCache.delete(oldest);
-  }
-  return task;
-}
-
-async function onActiveJob(job) {
+function onActiveJob(job) {
   if (!job?.companyName) return;
   const active = document.activeElement;
   if (active && active.classList && active.classList.contains('search-input')) return;
   if (phase === 'suggest' || phase === 'nomatch' || phase === 'searchError') return;
-  const jobViewId = await ensureJobView(job);
-  loadCompany(job.companyName, false, { label: job.companyName }, { entryPoint: 'job_context', jobViewId });
+  loadCompany(job.companyName, false, { label: job.companyName }, { entryPoint: 'job_context' });
 }
 
 function refreshView() {
@@ -1287,65 +1219,32 @@ function refreshView() {
 }
 
 function watchExtension() {
-  // Deep sync on open: a lapsed subscription/pass is removed server-side and the
-  // panel drops back to Free before the first lookup.
-  JDSession.syncAccount({ deep: true }).then((account) => {
-    const next = planOf(account);
-    const changed = next !== plan;
-    plan = next;
+  chrome.storage.local.get('activeJob', (data) => {
     updatePlanChrome();
-    if (changed) refreshView();
+    if (data.activeJob?.companyName) {
+      onActiveJob(data.activeJob);
+    } else {
+      detectJobOnActiveTab({ silent: true });
+    }
   });
 
-  chrome.storage.local.get(['activeJob', 'jdAccount'], (data) => {
-    plan = planOf(data.jdAccount);
-    updatePlanChrome();
-    onActiveJob(data.activeJob);
-  });
+  if (chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message) => {
+      if (message?.type === 'COMPANY_DETECTED' && message.payload?.companyName) {
+        onActiveJob(message.payload);
+      }
+    });
+  }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.activeJob) onActiveJob(changes.activeJob.newValue);
-    if (changes.jdRecent) {
-      recent = Array.isArray(changes.jdRecent.newValue) ? changes.jdRecent.newValue : [];
+    if (changes.jaRecent || changes.jdRecent) {
+      const next = changes.jaRecent?.newValue ?? changes.jdRecent?.newValue;
+      recent = Array.isArray(next) ? next : [];
       refreshView();
     }
-    if (changes.jdAccount) {
-      const next = planOf(changes.jdAccount.newValue);
-      const changed = next !== plan;
-      plan = next;
-      updatePlanChrome();
-      if (changed) refreshView();
-    }
-    if (changes.jdSession) {
-      signedIn = Boolean(changes.jdSession.newValue && changes.jdSession.newValue.accessToken);
-      if (!signedIn) {
-        phase = 'signedOut';
-        render({ phase: 'signedOut' });
-        return;
-      }
-      if (phase === 'signedOut') render({ phase: 'idle' });
-      chrome.storage.local.get('activeJob', (data) => {
-        if (data.activeJob?.companyName) {
-          ensureJobView(data.activeJob).then((jobViewId) => {
-            loadCompany(
-              data.activeJob.companyName,
-              true,
-              { label: data.activeJob.companyName },
-              { entryPoint: 'job_context', jobViewId }
-            );
-          });
-        }
-      });
-    }
   });
-
-  // While the panel stays open, re-check the plan about once a minute so a
-  // payment or webhook that lands late still flips the header to Pro.
-  window.setInterval(() => {
-    if (document.visibilityState === 'hidden') return;
-    JDSession.syncAccount().catch(() => {});
-  }, 60000);
 }
 
 // ---------------------------------------------------------------------------
@@ -1416,7 +1315,6 @@ function previewLayoffs() {
 function installPreview() {
   previewMode = true;
   signedIn = true;
-  plan = 'free';
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const withinToday = (offset) => Math.max(startOfToday.getTime(), Date.now() - offset);
@@ -1500,9 +1398,9 @@ function installPreview() {
       });
     },
     'Empty (signed out)': () => {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
+      signedIn = true;
+      phase = 'idle';
+      render({ phase: 'idle' });
     },
     Clear: () => {
       signedIn = true;
@@ -1599,17 +1497,15 @@ function installPreview() {
       });
     },
     'Signed out': () => {
-      signedIn = false;
-      phase = 'signedOut';
-      render({ phase: 'signedOut' });
+      signedIn = true;
+      phase = 'idle';
+      render({ phase: 'idle' });
     },
     Pro: () => {
       signedIn = true;
-      plan = 'pro';
       render({ phase: 'idle' });
     },
     Free: () => {
-      plan = 'free';
       render({ phase: 'idle' });
     },
     Quota: () => {
@@ -1653,15 +1549,15 @@ function installPreview() {
 
 // ---------------------------------------------------------------------------
 
-installAccountButton();
+installSettingsButton();
+installDetectJobButton();
 
 if (isExtensionPage()) {
-  Promise.all([readRecent(), readSignedIn(), readPlan()]).then(([list, isSignedIn, currentPlan]) => {
+  readRecent().then((list) => {
     recent = list;
-    signedIn = isSignedIn;
-    plan = currentPlan;
-    phase = signedIn ? 'idle' : 'signedOut';
-    render({ phase });
+    signedIn = true;
+    phase = 'idle';
+    render({ phase: 'idle' });
     watchExtension();
   });
 } else {

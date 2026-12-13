@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ['better-sqlite3'],
   // Enable CORS headers for API routes so the extension can fetch directly
   async headers() {
     return [

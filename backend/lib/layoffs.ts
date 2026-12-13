@@ -12,7 +12,7 @@
  *   NONE_REPORTED     — neither
  */
 
-import dataset from '@/data/layoffs.json';
+import { getLayoffsDataset } from './layoffs-dataset';
 import { newsLocaleFor, type CompanyHints } from './company-hints';
 import { companyNamesMatch, findMention } from './company-name';
 
@@ -71,20 +71,13 @@ const DAY_MS = 86_400_000;
 // Dataset matching
 // ---------------------------------------------------------------------------
 
-interface LayoffDataset {
-  attribution: string;
-  source: string;
-  generatedAt: string;
-  dateRange: { start: string | null; end: string | null };
-  count: number;
-  records: LayoffRecord[];
-}
-
-const DATASET = dataset as LayoffDataset;
-
-export function matchDatasetRecords(companyName: string, aliases: string[] = []): LayoffRecord[] {
+export async function matchDatasetRecords(
+  companyName: string,
+  aliases: string[] = []
+): Promise<LayoffRecord[]> {
+  const dataset = await getLayoffsDataset();
   const names = [companyName, ...aliases];
-  return DATASET.records.filter((record) => names.some((name) => companyNamesMatch(name, record.company)));
+  return dataset.records.filter((record) => names.some((name) => companyNamesMatch(name, record.company)));
 }
 
 // ---------------------------------------------------------------------------
@@ -259,7 +252,7 @@ async function fetchNewsHeadlines(
 ): Promise<{ headlines: NewsHeadline[]; error: string | null }> {
   try {
     const res = await fetch(buildNewsUrl(companyName, lookbackDays, hints), {
-      headers: { 'User-Agent': 'Mozilla/5.0 (JobDiligenceCopilot/1.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (JobAssist/1.0)' },
       cache: 'no-store',
       signal: AbortSignal.timeout(NEWS_TIMEOUT_MS)
     });
@@ -351,7 +344,8 @@ export async function fetchCompanyLayoffs(
   const since = new Date(now.getTime() - lookbackDays * DAY_MS);
   const sinceIso = since.toISOString().slice(0, 10);
 
-  const all = matchDatasetRecords(companyName, hints?.aliases);
+  const dataset = await getLayoffsDataset();
+  const all = await matchDatasetRecords(companyName, hints?.aliases);
   const byDateDesc = (a: LayoffRecord, b: LayoffRecord) => b.date.localeCompare(a.date);
   const matches = all.filter((r) => r.date >= sinceIso).sort(byDateDesc);
   const olderMatches = all.filter((r) => r.date < sinceIso).sort(byDateDesc);
@@ -391,8 +385,8 @@ export async function fetchCompanyLayoffs(
     lookbackDays,
     summary: buildSummary(companyName, status, matches, olderMatches, news.headlines, lookbackDays),
     dataset: {
-      attribution: DATASET.attribution,
-      snapshotDate: DATASET.dateRange.end,
+      attribution: dataset.attribution,
+      snapshotDate: dataset.dateRange.end,
       matches,
       olderMatches,
       totalLaidOff,

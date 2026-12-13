@@ -1,19 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/auth';
 import { parseCompanyHints } from '@/lib/company-hints';
-import { accountErrorResponse, clientIp } from '@/lib/http';
-import { chargeFreshLookup } from '@/lib/quota';
 import { fetchCompanyReviews, SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_NAME_LENGTH = 120;
 
-/**
- * GET /api/company/reviews?name=[companyName]
- *
- * Returns AmbitionBox + Glassdoor rating, review count and profile URL for a company.
- */
 export async function GET(req: NextRequest) {
   const rawName = req.nextUrl.searchParams.get('name');
   const companyName = rawName?.replace(/\s+/g, ' ').trim() ?? '';
@@ -29,15 +21,10 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const user = await requireUser(req.headers.get('authorization'));
-    await chargeFreshLookup(user.id, companyName, clientIp(req));
     const hints = parseCompanyHints(req.nextUrl.searchParams);
     const result = await fetchCompanyReviews(companyName, hints);
     return NextResponse.json(result);
   } catch (error: unknown) {
-    const handled = accountErrorResponse(error);
-    if (handled) return handled;
-
     if (error instanceof SerperError) {
       console.error('[Reviews API] Serper error:', error.status, error.details);
       return NextResponse.json({ error: error.message }, { status: 502 });

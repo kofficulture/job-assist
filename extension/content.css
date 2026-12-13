@@ -1,7 +1,7 @@
-/* Job Diligence Copilot - Content Script Styles */
+/* Job Assist - Content Script Styles */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-#job-diligence-indicator {
+#job-assist-indicator {
   position: fixed;
   bottom: 24px;
   right: 24px;
@@ -22,13 +22,13 @@
   line-height: 1.4;
 }
 
-#job-diligence-indicator.jd-collapsed {
+#job-assist-indicator.ja-collapsed {
   min-width: auto;
   border-radius: 9999px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
-.jd-header {
+.ja-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -39,13 +39,13 @@
   border-top-right-radius: 11px;
 }
 
-#job-diligence-indicator.jd-collapsed .jd-header {
+#job-assist-indicator.ja-collapsed .ja-header {
   border-radius: 9999px;
   padding: 8px 14px;
   cursor: pointer;
 }
 
-.jd-brand {
+.ja-brand {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -54,7 +54,7 @@
   letter-spacing: 0.02em;
 }
 
-.jd-status-dot {
+.ja-status-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -69,7 +69,7 @@
   100% { transform: scale(0.95); opacity: 0.8; }
 }
 
-.jd-toggle-btn {
+.ja-toggle-btn {
   background: transparent;
   border: none;
   color: #94a3b8;
@@ -80,26 +80,26 @@
   transition: color 0.15s;
 }
 
-.jd-toggle-btn:hover {
+.ja-toggle-btn:hover {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.1);
 }
 
-.jd-body {
+.ja-body {
   padding: 12px 14px;
   background: #ffffff;
   border-bottom-left-radius: 11px;
   border-bottom-right-radius: 11px;
 }
 
-.jd-field-row {
+.ja-field-row {
   display: flex;
   flex-direction: column;
   gap: 2px;
   margin-bottom: 8px;
 }
 
-.jd-field-label {
+.ja-field-label {
   font-size: 10px;
   text-transform: uppercase;
   font-weight: 700;
@@ -107,14 +107,14 @@
   letter-spacing: 0.05em;
 }
 
-.jd-company-value {
+.ja-company-value {
   font-size: 15px;
   font-weight: 700;
   color: #0A66C2;
   word-break: break-word;
 }
 
-.jd-job-value {
+.ja-job-value {
   font-size: 12px;
   color: #334155;
   font-weight: 500;
@@ -123,12 +123,12 @@
   text-overflow: ellipsis;
 }
 
-.jd-location-value {
+.ja-location-value {
   font-size: 11px;
   color: #64748b;
 }
 
-.jd-footer {
+.ja-footer {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid #f1f5f9;
@@ -139,7 +139,7 @@
   color: #94a3b8;
 }
 
-.jd-badge {
+.ja-badge {
   display: inline-block;
   padding: 2px 6px;
   border-radius: 4px;

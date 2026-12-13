@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/auth';
 import { fetchCompanyBadges } from '@/lib/diligence';
-import { accountErrorResponse, clientIp } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +9,6 @@ const MAX_NAMES = 40;
 /**
  * POST /api/company/badges
  * Body: { "names": ["Nielsen", "Wipro"] }
- *
- * Compact AmbitionBox rating, Glassdoor rating, and layoff status for the job
- * feed. Shares the diligence cache. Uncached names are fetched a few at a time.
  */
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -32,13 +27,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const user = await requireUser(req.headers.get('authorization'));
-    const result = await fetchCompanyBadges(names, clientIp(req), user.id);
+    const result = await fetchCompanyBadges(names);
     return NextResponse.json(result);
   } catch (error: unknown) {
-    const handled = accountErrorResponse(error);
-    if (handled) return handled;
-
     if (error instanceof SerperError) {
       console.error('[Badges API] Serper error:', error.status, error.details);
       return NextResponse.json({ error: error.message }, { status: 502 });

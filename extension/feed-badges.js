@@ -12,9 +12,9 @@
   const FONT_STACK = "'Inter', -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif";
 
   // The badge row is injected into the LinkedIn page, which does not ship Inter.
-  // Load the Google font once so `.jd-feed-slot` renders in Inter.
+  // Load the Google font once so `.ja-feed-slot` renders in Inter.
   function installFont() {
-    if (document.getElementById('jd-inter-font')) return;
+    if (document.getElementById('ja-inter-font')) return;
     const head = document.head || document.documentElement;
     if (!head) return;
     for (const href of ['https://fonts.googleapis.com', 'https://fonts.gstatic.com']) {
@@ -25,7 +25,7 @@
       head.appendChild(preconnect);
     }
     const font = document.createElement('link');
-    font.id = 'jd-inter-font';
+    font.id = 'ja-inter-font';
     font.rel = 'stylesheet';
     font.href = FONT_HREF;
     head.appendChild(font);
@@ -33,11 +33,11 @@
 
   function installStyles() {
     installFont();
-    if (document.getElementById('jd-feed-styles')) return;
+    if (document.getElementById('ja-feed-styles')) return;
     const style = document.createElement('style');
-    style.id = 'jd-feed-styles';
+    style.id = 'ja-feed-styles';
     style.textContent = `
-      .jd-feed-slot {
+      .ja-feed-slot {
         all: initial;
         display: block !important;
         box-sizing: border-box !important;
@@ -55,8 +55,8 @@
         line-height: ${SLOT_PX}px !important;
         color: #44403c !important;
       }
-      .jd-feed-slot.is-locked { color: #57534e !important; }
-      .jd-feed-slot.is-locked::before {
+      .ja-feed-slot.is-locked { color: #57534e !important; }
+      .ja-feed-slot.is-locked::before {
         content: "";
         display: inline-block;
         width: 8px;
@@ -67,17 +67,17 @@
         vertical-align: middle;
         box-sizing: border-box;
       }
-      .jd-feed-slot.is-pro { color: #1c1917 !important; }
-      .jd-feed-slot .jd-warn { color: #b54708 !important; }
+      .ja-feed-slot.is-pro { color: #1c1917 !important; }
+      .ja-feed-slot .ja-warn { color: #b54708 !important; }
     `;
     (document.head || document.documentElement).appendChild(style);
   }
 
   function ensureSlot(card) {
-    let slot = card.querySelector(':scope > .jd-feed-slot');
+    let slot = card.querySelector(':scope > .ja-feed-slot');
     if (!slot) {
       slot = document.createElement('div');
-      slot.className = 'jd-feed-slot';
+      slot.className = 'ja-feed-slot';
       card.appendChild(slot);
     }
     return slot;
@@ -116,7 +116,7 @@
     slot.replaceChildren();
     const piece = (text, warn) => {
       const span = document.createElement('span');
-      if (warn) span.className = 'jd-warn';
+      if (warn) span.className = 'ja-warn';
       span.textContent = text;
       slot.appendChild(span);
     };
@@ -236,5 +236,5 @@
     return { annotate, reset, formatBadge };
   }
 
-  root.JDFeed = { create, formatBadge, SLOT_PX };
+  root.JAFeed = { create, formatBadge, SLOT_PX };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/auth';
 import { CompanySearchError, searchCompanies } from '@/lib/company-search';
-import { accountErrorResponse } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,9 +9,7 @@ const MAX_QUERY_LENGTH = 80;
 /**
  * GET /api/company/search?q=flip
  *
- * Free typeahead over Wikidata. It never calls Serper, never reads or writes the
- * diligence cache, and never counts toward the daily lookup quota. The client
- * still has to require a sign-in because the same panel starts paid lookups.
+ * Free typeahead over Wikidata (no Serper, no quota).
  */
 export async function GET(req: NextRequest) {
   const rawQuery = req.nextUrl.searchParams.get('q') ?? '';
@@ -33,16 +29,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    await requireUser(req.headers.get('authorization'));
     const results = await searchCompanies(query);
     return NextResponse.json(
       { query, results },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error: unknown) {
-    const handled = accountErrorResponse(error);
-    if (handled) return handled;
-
     if (error instanceof CompanySearchError) {
       console.error('[Company Search API] Wikidata error:', error.message);
       return NextResponse.json(

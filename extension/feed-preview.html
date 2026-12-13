@@ -52,7 +52,7 @@
         return [...list.querySelectorAll('.job-card-container')].map((card) => card.offsetHeight);
       }
 
-      const feed = JDFeed.create({
+      const feed = JAFeed.create({
         root: list,
         getPlan: () => plan,
         companyFromCard(card) {
@@ -88,7 +88,7 @@
         setTimeout(() => {
           const after = heights();
           const stable = before.length === after.length && before.every((h, i) => h === after[i]);
-          const slots = list.querySelectorAll('.jd-feed-slot').length;
+          const slots = list.querySelectorAll('.ja-feed-slot').length;
           status.textContent = slots + ' badges, height stable: ' + (stable ? 'yes' : 'no');
         }, 700);
       }

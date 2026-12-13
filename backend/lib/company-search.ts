@@ -42,7 +42,7 @@ export class CompanySearchError extends Error {
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIDATA_TIMEOUT_MS = 7_000;
-const USER_AGENT = 'JobDiligenceCopilot/1.3 (company search; local extension backend)';
+const USER_AGENT = 'JobAssist/1.0 (company search; local extension backend)';
 const SEARCH_LIMIT = 30;
 const MAX_CANDIDATES = 14;
 const MAX_RESULTS = 6;

@@ -8,6 +8,10 @@ node_modules/
 .env
 !.env.example
 
+# Local SQLite cache
+backend/data/cache.db
+backend/data/cache.db-*
+
 # Next.js build
 .next/
 out/

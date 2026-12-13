@@ -60,21 +60,6 @@ main {
   border-bottom: 1px solid var(--line);
 }
 
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-  flex: 0 0 auto;
-}
-
 .brand-copy {
   display: flex;
   flex-direction: column;
@@ -111,17 +96,51 @@ main {
 
 .pro-badge[hidden] { display: none; }
 
-.pro-badge:not([hidden]) + .account-button {
+.pro-badge:not([hidden]) + .settings-button {
   margin-left: 0;
 }
 
-.account-button {
+.detect-job-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.detect-job-button:hover {
+  background: var(--hover);
+}
+
+.detect-job-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.detect-note {
+  margin: 0;
+  padding: 10px 16px;
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.settings-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 32px;
   height: 32px;
-  margin-left: auto;
+  margin-left: 8px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 50%;
@@ -131,25 +150,13 @@ main {
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.account-button:hover {
+.settings-button:hover {
   background: var(--track);
   border-color: #d6d3d1;
   color: var(--ink);
 }
 
-.account-button.is-pro {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: #fff;
-}
-
-.account-button.is-pro:hover {
-  border-color: #000;
-  background: #000;
-  color: #fff;
-}
-
-.account-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.settings-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 
 /* ---------------------------------------------------------------------------
    Screens
