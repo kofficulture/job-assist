@@ -1,25 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { DEFAULT_LAYOFFS_CSV, rebuildLayoffsDataset } from '@/lib/layoffs-dataset';
+import { requireApiToken } from '@/lib/http';
+import { rebuildLayoffsDataset } from '@/lib/layoffs-dataset';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * POST /api/data/layoffs/refresh
- * Optional JSON body: { "source": "https://...csv" | "./local.csv" }
+ *
+ * Always downloads the pinned Layoffs.fyi CSV. A request body is ignored so
+ * callers cannot point this endpoint at another URL or a local file.
  */
 export async function POST(req: NextRequest) {
-  let source = DEFAULT_LAYOFFS_CSV;
-  try {
-    const body = (await req.json().catch(() => null)) as { source?: unknown } | null;
-    if (typeof body?.source === 'string' && body.source.trim()) {
-      source = body.source.trim();
-    }
-  } catch {
-    /* use default */
-  }
+  const denied = requireApiToken(req);
+  if (denied) return denied;
 
   try {
-    const dataset = await rebuildLayoffsDataset(source);
+    const dataset = await rebuildLayoffsDataset();
     return NextResponse.json({
       ok: true,
       generatedAt: dataset.generatedAt,

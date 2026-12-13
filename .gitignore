@@ -8,9 +8,10 @@ node_modules/
 .env
 !.env.example
 
-# Local SQLite cache
+# Local SQLite cache and per-machine API token
 backend/data/cache.db
 backend/data/cache.db-*
+backend/data/api-token
 
 # Next.js build
 .next/

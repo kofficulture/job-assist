@@ -41,7 +41,16 @@ npm install
 npm run dev                  # http://127.0.0.1:3000
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000) to confirm the local API is running.
+The first start creates a local API token and prints it in the terminal:
+
+```text
+[Job Assist] API token (paste into extension Settings):
+<long hex token>
+```
+
+Copy that whole hex line. Do not commit it. To print it again later, from `backend/` run `npm run token`, or open `backend/data/api-token`.
+
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000) to confirm the local API is running. API routes reject requests that do not send `Authorization: Bearer <token>`.
 
 Verify Serper (optional):
 
@@ -69,7 +78,12 @@ In Chrome:
 
 1. `chrome://extensions` → **Developer mode** → **Load unpacked** → this repo’s **`extension/`** folder
 2. List name should be **Job Assist — Reviews & Layoffs Info**
-3. Open the side panel → **Settings** (gear in the header) → set **Backend URL** (default `http://127.0.0.1:3000`) → **Test connection**
+3. Click the extension icon to open the side panel → **Settings** (gear in the header)
+4. Leave **Backend URL** as `http://127.0.0.1:3000`
+5. Paste the token you copied into **API token**
+6. Click **Test connection**. It should say **Connected** and show how many layoff records are loaded
+
+The token is saved in this browser profile. If **Test connection** says **Unauthorized**, copy the token again from the terminal and paste it with no extra spaces.
 
 Reload the extension after every `npm run build` (or use `npm run build:watch` while developing).
 

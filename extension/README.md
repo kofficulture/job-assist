@@ -26,10 +26,11 @@ Open **Settings** from the **gear** in the panel header (opens `options.html`):
 | Control | Purpose |
 |---------|---------|
 | **Backend URL** | Where the extension calls the API (default `http://127.0.0.1:3000`) |
-| **Test connection** | Saves URL and calls `GET /api/data/layoffs/meta` |
+| **API token** | Local token printed by `npm run dev` (also `backend/data/api-token`) |
+| **Test connection** | Saves URL and token, then calls `GET /api/data/layoffs/meta` |
 | **Download latest layoffs data** | `POST /api/data/layoffs/refresh` |
 
-Backend: `SERPER_API_KEY` in `backend/.env.local`, then `cd backend && npm run dev`.
+Backend: `SERPER_API_KEY` in `backend/.env.local`, then `cd backend && npm run dev`. Copy the hex token printed under `paste into extension Settings`, paste it into **API token**, and click **Test connection**.
 
 ## LinkedIn
 

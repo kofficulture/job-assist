@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseCompanyHints } from '@/lib/company-hints';
+import { requireApiToken } from '@/lib/http';
 import { fetchCompanyReviews, SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -7,6 +8,9 @@ export const dynamic = 'force-dynamic';
 const MAX_NAME_LENGTH = 120;
 
 export async function GET(req: NextRequest) {
+  const denied = requireApiToken(req);
+  if (denied) return denied;
+
   const rawName = req.nextUrl.searchParams.get('name');
   const companyName = rawName?.replace(/\s+/g, ' ').trim() ?? '';
 

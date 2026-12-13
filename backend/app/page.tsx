@@ -4,8 +4,8 @@ export default function Home() {
       <h1 style={{ fontSize: '1.25rem', marginBottom: '0.5rem' }}>Job Assist API</h1>
       <p style={{ color: '#57534e', lineHeight: 1.5 }}>
         Local backend for the open-source Job Assist extension. Set <code>SERPER_API_KEY</code>{' '}
-        in <code>.env.local</code>, then use the side panel on LinkedIn Jobs. License: Polyform
-        Noncommercial 1.0.0 (see repo <code>LICENSE</code>).
+        in <code>.env.local</code>. Paste the API token from the server terminal into the extension
+        Settings. License: Polyform Noncommercial 1.0.0 (see repo <code>LICENSE</code>).
       </p>
       <ul style={{ color: '#44403c', lineHeight: 1.6 }}>
         <li>

@@ -40,7 +40,6 @@ export async function getLayoffsDataset(): Promise<LayoffDatasetFile> {
 }
 
 export async function getLayoffsDatasetMeta(): Promise<{
-  path: string;
   attribution: string;
   source: string;
   generatedAt: string;
@@ -49,7 +48,6 @@ export async function getLayoffsDatasetMeta(): Promise<{
 }> {
   const dataset = await getLayoffsDataset();
   return {
-    path: dataPath(),
     attribution: dataset.attribution,
     source: dataset.source,
     generatedAt: dataset.generatedAt,
@@ -129,12 +127,12 @@ function pick(obj: Record<string, string>, ...keys: string[]): string | undefine
 }
 
 async function loadCsvSource(src: string): Promise<string> {
-  if (/^https?:\/\//i.test(src)) {
-    const res = await fetch(src);
-    if (!res.ok) throw new Error(`Failed to fetch ${src}: HTTP ${res.status}`);
-    return res.text();
+  if (src !== DEFAULT_LAYOFFS_CSV) {
+    throw new Error('Layoffs refresh only accepts the pinned Layoffs.fyi CSV URL');
   }
-  return readFile(resolve(process.cwd(), src), 'utf8');
+  const res = await fetch(src, { redirect: 'error' });
+  if (!res.ok) throw new Error(`Failed to fetch layoffs CSV: HTTP ${res.status}`);
+  return res.text();
 }
 
 export async function rebuildLayoffsDataset(source: string = DEFAULT_LAYOFFS_CSV): Promise<LayoffDatasetFile> {

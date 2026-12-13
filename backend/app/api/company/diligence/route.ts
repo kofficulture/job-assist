@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parseCompanyHints } from '@/lib/company-hints';
 import { fetchCompanyDiligence } from '@/lib/diligence';
+import { requireApiToken } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,9 @@ const MAX_NAME_LENGTH = 120;
  * Reviews + layoff classification in one response, SQLite-cached for 14 days.
  */
 export async function GET(req: NextRequest) {
+  const denied = requireApiToken(req);
+  if (denied) return denied;
+
   const rawName = req.nextUrl.searchParams.get('name');
   const companyName = rawName?.replace(/\s+/g, ' ').trim() ?? '';
 

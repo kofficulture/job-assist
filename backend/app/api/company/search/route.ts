@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CompanySearchError, searchCompanies } from '@/lib/company-search';
+import { requireApiToken } from '@/lib/http';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,9 @@ const MAX_QUERY_LENGTH = 80;
  * Free typeahead over Wikidata (no Serper, no quota).
  */
 export async function GET(req: NextRequest) {
+  const denied = requireApiToken(req);
+  if (denied) return denied;
+
   const rawQuery = req.nextUrl.searchParams.get('q') ?? '';
   const query = rawQuery.replace(/\s+/g, ' ').trim();
 

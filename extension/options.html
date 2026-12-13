@@ -37,12 +37,27 @@
               spellcheck="false"
               placeholder="http://127.0.0.1:3000"
             />
-            <button id="save" class="primary" type="button">Test connection</button>
           </div>
         </div>
+        <div class="field">
+          <label for="api-token">API token</label>
+          <div class="field-row">
+            <input
+              id="api-token"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste the token from the backend terminal"
+            />
+          </div>
+        </div>
+        <div class="field-row">
+          <button id="save" class="primary" type="button">Test connection</button>
+        </div>
         <p class="hint">
-          Start the API with <code>cd backend && npm run dev</code> and set
-          <code>SERPER_API_KEY</code> in <code>backend/.env.local</code>.
+          Start the API with <code>cd backend && npm run dev</code>. Copy the API token it prints,
+          or read <code>backend/data/api-token</code>. Set <code>SERPER_API_KEY</code> in
+          <code>backend/.env.local</code>.
         </p>
         <p class="status" id="status" role="status"></p>
       </section>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchCompanyBadges } from '@/lib/diligence';
+import { requireApiToken } from '@/lib/http';
 import { SerperError } from '@/lib/reviews';
 
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,9 @@ const MAX_NAMES = 40;
  * Body: { "names": ["Nielsen", "Wipro"] }
  */
 export async function POST(req: NextRequest) {
+  const denied = requireApiToken(req);
+  if (denied) return denied;
+
   let body: unknown;
   try {
     body = await req.json();
